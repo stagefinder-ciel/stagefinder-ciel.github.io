@@ -20,6 +20,12 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Répertoire partagé des entreprises : lu par tous les comptes actifs, modifié par l'admin.
+    match /directory/{id} {
+      allow read: if isActive() || isAdmin();
+      allow write: if isAdmin();
+    }
+
     // Suivi d'un élève.
     match /users/{uid} {
       allow read: if isSelf(uid) || isStaff();

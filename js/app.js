@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=12";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=13";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -147,6 +147,7 @@ const S = {
   f: { q: "", dom: "all", st: "all", fav: false, trash: false },
   srch: { emp: true, q: "", dom: "CIEL", place: "", center: null, radius: 15, results: [], page: 1, pages: 1, total: null, loading: false },
   people: [], unsub: [], map: null, layer: null,
+  dir: [], df: { q: "", dom: "all", place: "", center: null, radius: 30, hist: false, contact: false, limit: 60 },
 };
 let FB = {};
 const isAdmin = () => S.role === "admin";
@@ -190,6 +191,7 @@ async function onUser(u) {
   if (!us || !us.exists()) await FB.setDoc(uref, { name: data.name, email, createdAt: nowISO() });
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
   drawMe();
+  listenDirectory();
   setOwner(u.uid, S.me.name);
   go(S.role === "prof" ? "students" : "home");
 }
@@ -220,9 +222,9 @@ $("#meBtn").onclick = () => openModal("Mon profil", "Enregistrer", `
 
 /* ================= Navigation ================= */
 function navItems() {
-  const own = [["home", "home", "Accueil"], ["companies", "building", "Entreprises"], ["search", "search", "Rechercher"], ["map", "map", "Carte"], ["followups", "bell", "Relances"]];
+  const own = [["home", "home", "Accueil"], ["companies", "building", "Entreprises"], ["search", "book", "Répertoire"], ["map", "map", "Carte"], ["followups", "bell", "Relances"]];
   if (S.role === "eleve") return own;
-  if (S.role === "prof") return viewingOther() ? [["students", "users", "Élèves"], ["sep"], ...own.filter(([k]) => k !== "search")] : [["students", "users", "Élèves"]];
+  if (S.role === "prof") return viewingOther() ? [["students", "users", "Élèves"], ["search", "book", "Répertoire"], ["sep"], ...own.filter(([k]) => k !== "search")] : [["students", "users", "Élèves"], ["search", "book", "Répertoire"]];
   return [...own, ["sep"], ["students", "users", "Élèves"], ["accounts", "key", "Comptes"], ["history", "history", "Historique"]];
 }
 function buildNav() {
@@ -379,7 +381,7 @@ function rHome() {
   el.innerHTML = `<div class="page">
     <div class="hero"><div><p class="kicker">${viewingOther() ? "Suivi de " + esc(S.ownerName) : "Bonjour " + esc(first)}</p>
       <h1 class="title">${found ? "Stage trouvé chez " + esc(found.name) + " !" : due.length ? `${due.length} relance${due.length > 1 ? "s" : ""} à faire aujourd'hui` : list.length ? "Continue, une entreprise à la fois." : "Commence par trouver des entreprises."}</h1></div>
-      ${canEdit() ? `<button class="btn primary" data-go2="search">${ic("search")}Trouver des entreprises</button>` : ""}</div>
+      ${canEdit() ? `<button class="btn primary" data-go2="search">${ic("book")}Ouvrir le répertoire</button>` : ""}</div>
     <div class="home-grid">
       <div class="card countdown"><p class="kicker">${ic("cal")} ${esc(b.name)}</p><div class="stage-big">${big}</div><p class="soft">${sub}</p></div>
       <div class="card"><p class="kicker">Progression</p><div class="funnel">${step("Entreprises", list.length, "var(--blue)")}${step("Contactées", contacted, "var(--amber)")}${step("Réponses", answers, "var(--purple)")}${step("Positives", positive, "var(--green)")}</div></div>
@@ -440,7 +442,7 @@ function drawList() {
       <div class="row-main"><h4>${esc(c.name)}${c.priority === "high" ? ` <span class="chip hot">Prioritaire</span>` : ""}</h4><div class="sub">${esc(c.subdomain || "Activité à préciser")}${c.city ? " · " + esc(c.city) : ""}</div></div>
       <span class="pill" style="--sc:${st.color}">${st.label}</span>
       <button class="star ${c.favorite ? "on" : ""}" data-star="${c.id}" title="Favori">${ic("star")}</button></div>`; }).join("")
-    : `<div class="empty">${S.f.trash ? "La corbeille est vide." : `Aucune entreprise ici.${canEdit() ? `<br><button class="btn small primary" data-go2="search" style="margin-top:10px">${ic("search")}Trouver des entreprises</button>` : ""}`}</div>`);
+    : `<div class="empty">${S.f.trash ? "La corbeille est vide." : `Aucune entreprise ici.${canEdit() ? `<br><button class="btn small primary" data-go2="search" style="margin-top:10px">${ic("book")}Ouvrir le répertoire</button>` : ""}`}</div>`);
   $$("#ex-list .row").forEach((r) => (r.onclick = (e) => { if (e.target.closest(".star")) return; S.sel = r.dataset.id; $("#ex-body").classList.add("has-sel"); drawList(); drawDetail(); }));
   $$("#ex-list [data-star]").forEach((b) => (b.onclick = () => canEdit() && toggleFav(b.dataset.star)));
   bindCommon($("#ex-list")); paintIcons($("#ex-list"));
@@ -609,87 +611,218 @@ function mailModal(c, type = "candidature") {
   });
 }
 
-/* ================= Rechercher (annuaire officiel) ================= */
-function rSearch() {
-  const el = $("#view"); if (!board()) return noBoard(el); const s = S.srch;
-  if (!canEdit()) { el.innerHTML = `<div class="page"><p class="empty">Recherche réservée à l'élève.</p></div>`; return; }
-  el.innerHTML = `<div class="page">
-    <div class="hero"><div><p class="kicker">Annuaire officiel des entreprises</p><h1 class="title">Trouver des entreprises</h1><p class="soft">Les entreprises ouvertes près de chez toi, triées pour ta filière CIEL. Un clic pour les ajouter à ton tableau.</p></div></div>
-    <div class="card search-form">
-      <label>Autour de<div class="inline"><input id="s-place" placeholder="Ville ou code postal" value="${esc(s.place)}"><button class="icon-btn" id="s-loc" title="Ma position">${ic("locate")}</button></div></label>
-      <label>Rayon<select id="s-rad">${[5, 10, 15, 25, 40].map((k) => `<option value="${k}" ${s.radius === k ? "selected" : ""}>${k} km</option>`).join("")}</select></label>
-      <label>Domaine<select id="s-dom"><option value="CIEL">Tous (CIEL)</option>${Object.keys(NAF).map((d) => `<option ${s.dom === d ? "selected" : ""}>${d}</option>`).join("")}</select></label>
-      <label>Nom ou mot-clé <span class="faint">(facultatif)</span><input id="s-q" placeholder="ex. alarme, Orange…" value="${esc(s.q)}"></label>
-      <button class="btn primary" id="s-go">${ic("search")}Chercher</button>
-      <label class="check-line"><input type="checkbox" id="s-emp" ${s.emp ? "checked" : ""}> Seulement les entreprises avec des salariés (elles prennent plus souvent des stagiaires)</label>
-    </div>
-    <div id="s-res"></div>
-    <details class="card terms-box"><summary>${ic("book")} Mots-clés utiles pour chercher et te présenter</summary><div class="terms">${TERMS.map(([t, k]) => `<div><b>${t}</b><div class="chips">${k.map((x) => `<span class="chip">${x}</span>`).join("")}</div></div>`).join("")}</div></details>
-  </div>`;
-  $("#s-go").onclick = () => doSearch(1);
-  $("#s-place").onkeydown = $("#s-q").onkeydown = (e) => { if (e.key === "Enter") doSearch(1); };
-  $("#s-loc").onclick = () => navigator.geolocation?.getCurrentPosition((p) => { s.center = { lat: p.coords.latitude, lng: p.coords.longitude }; s.place = "Ma position"; $("#s-place").value = s.place; doSearch(1); }, () => toast("Position refusée."));
-  drawResults();
+/* ================= Répertoire (entreprises sûres : École Directe, SkillsCIEL, Excel de la classe) ================= */
+const DIR_DOMAINS = ["Informatique", "Réseaux", "Électronique", "Audiovisuel", "Électrotechnique", "Industrie", "Autre"];
+const SRC_LABEL = { ed: "École Directe", skills: "SkillsCIEL", excel: "Excel de la classe" };
+let dirUnsub = null;
+function listenDirectory() {
+  if (dirUnsub) return;
+  dirUnsub = FB.onSnapshot(FB.collection(FB.db, "directory"), (q) => {
+    S.dir = q.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (S.view === "search") drawDir();
+  }, () => {});
 }
-async function doSearch(page) {
-  const s = S.srch; s.q = $("#s-q").value.trim(); s.dom = $("#s-dom").value; s.radius = +$("#s-rad").value;
-  const place = $("#s-place").value.trim();
-  if (!place) return toast("Indique une ville ou un code postal.");
-  if (place !== s.place || !s.center) { const g = await geocode(place).catch(() => null); if (!g) return toast("Lieu introuvable."); s.center = g; s.place = place; }
-  s.loading = true; s.page = page; drawResults();
-  s.emp = $("#s-emp").checked;
-  const codes = (s.dom === "CIEL" ? Object.keys(NAF_ALL).filter((k) => !["43.21A", "47.41Z", "46.51Z"].includes(k)) : Object.keys(NAF[s.dom])).join(",");
-  const base = "https://recherche-entreprises.api.gouv.fr";
-  let url;
-  if (s.q) { const dep = await deptOf(s.center); url = `${base}/search?q=${encodeURIComponent(s.q)}&etat_administratif=A&per_page=25&page=${page}${dep ? "&departement=" + dep : ""}`; }
-  else url = `${base}/near_point?lat=${s.center.lat}&long=${s.center.lng}&radius=${s.radius}&activite_principale=${codes}&per_page=25&page=${page}`;
-  try {
-    const span = s.emp ? 3 : 1; const raw = [];
-    for (let p = page; p < page + span; p++) {
-      const j = await fetch(url.replace(/&page=\d+/, "&page=" + p)).then((r) => r.json());
-      s.total = j.total_results || 0; s.pages = j.total_pages || 1; raw.push(...(j.results || []));
-      if (p >= s.pages) break;
-    }
-    s.span = span;
-    const seen = new Set();
-    s.results = raw.flatMap((e) => {
-      const ets = (e.matching_etablissements && e.matching_etablissements.length ? e.matching_etablissements : [e.siege]).filter((x) => x && x.etat_administratif !== "F");
-      return ets.map((x) => {
-        const lat = parseFloat(x.latitude), lng = parseFloat(x.longitude); const naf = x.activite_principale || e.activite_principale;
-        const ens = (x.liste_enseignes && x.liste_enseignes[0]) || x.nom_commercial;
-        return { siret: x.siret, name: title(ens || e.nom_complet), legal: e.nom_complet, naf, nafLabel: NAF_ALL[naf] || NAF_EXTRA[naf] || "", address: title(String(x.adresse || "").replace(/\s\d{5}\s.*$/, "")), city: title(x.libelle_commune || ""), lat, lng,
-          dist: isFinite(lat) && isFinite(lng) ? km(s.center, { lat, lng }) : 999, effectif: EFFECTIF[x.tranche_effectif_salarie || e.tranche_effectif_salarie] || "" };
-      });
-    }).filter((r) => { if (seen.has(r.siret)) return false; seen.add(r.siret); return (!s.q || r.dist <= s.radius + 0.5) && (!s.emp || !["Sans salarié", "0 salarié", ""].includes(r.effectif)); }).sort((a, b) => a.dist - b.dist);
-  } catch { s.results = []; s.total = 0; toast("L'annuaire ne répond pas. Réessaie."); }
-  s.loading = false; drawResults();
+function domainsFromNaf(naf = "", text = "") {
+  const n = String(naf).replace(/\s/g, ""); const t = norm(text); const d = new Set();
+  if (/^62|^63\.1|^58\.2|^95\.11|^47\.41|^46\.51/.test(n) || /informat|logiciel|numeri|web|developpe/.test(t)) d.add("Informatique");
+  if (/^61|^95\.12|^47\.42|^80\.2/.test(n) || /reseau|telecom|fibre|telephon|securite|alarme|video ?surveil/.test(t)) d.add("Réseaux");
+  if (/^26|^27\.1|^33\.1[34]|^95\.2/.test(n) || /electroni|carte|embarque|automatis/.test(t)) d.add("Électronique");
+  if (/^59|^60|^90\.0/.test(n) || /audiovis|son |video|spectacle|image|cinema|theatre/.test(t)) d.add("Audiovisuel");
+  if (/^43\.21|^27\.[1-9]|^35/.test(n) || /electricit|electrotech|energie/.test(t)) d.add("Électrotechnique");
+  if (/^2[0-9]|^3[0-3]|^28/.test(n) || /industri|usine|mecani|fabrica/.test(t)) d.add("Industrie");
+  return d.size ? [...d] : ["Autre"];
 }
-async function deptOf(c) {
-  try { const j = await fetch(`https://geo.api.gouv.fr/communes?lat=${c.lat}&lon=${c.lng}&fields=codeDepartement`).then((r) => r.json()); return j[0]?.codeDepartement || ""; } catch { return ""; }
-}
-function drawResults() {
-  const box = $("#s-res"); if (!box) return; const s = S.srch;
-  if (s.loading) { box.innerHTML = `<p class="soft" style="padding:16px">Recherche dans l'annuaire…</p>`; return; }
-  if (s.total === null) { box.innerHTML = ""; return; }
-  if (!s.results.length) { box.innerHTML = `<p class="empty">Aucun établissement sur cette page. ${s.page + (s.span || 1) <= s.pages ? `<button class="btn small" id="s-next">Voir plus loin</button>` : "Agrandis le rayon, change de domaine ou décoche « avec des salariés »."}</p>`; $("#s-next") && ($("#s-next").onclick = () => doSearch(s.page + (s.span || 1))); return; }
-  const have = new Set(comps(true).map((c) => c.siret).filter(Boolean));
-  box.innerHTML = `<div class="list-h" style="padding:16px 4px 8px"><span><b>${s.results.length}</b> établissements sur cette page${s.pages > 1 ? ` · pages ${s.page} à ${Math.min(s.page + (s.span || 1) - 1, s.pages)} sur ${s.pages}` : ""}</span><span>Source : annuaire-entreprises.data.gouv.fr</span></div>
-    <div class="results">${s.results.map((r, i) => `<div class="card result"><div class="row-main"><h4>${esc(r.name)}</h4>
-      <div class="small soft">${esc(r.nafLabel || r.naf)}${r.effectif ? " · " + esc(r.effectif) : ""}</div>
-      <div class="small">${esc(r.address)}${r.address ? ", " : ""}${esc(r.city)} · <b>${r.dist < 999 ? r.dist.toFixed(1) + " km" : "distance ?"}</b></div></div>
-      <div class="row-btns"><a class="btn small ghost" href="https://annuaire-entreprises.data.gouv.fr/etablissement/${r.siret}" target="_blank" rel="noopener">Voir</a>
-      ${have.has(r.siret) ? `<span class="chip accent">${ic("check")} Dans ton tableau</span>` : `<button class="btn small primary" data-add="${i}">${ic("plus")}Ajouter</button>`}</div></div>`).join("")}</div>
-    <div class="row-btns center" style="margin:16px 0">${s.page > 1 ? `<button class="btn small" id="s-prev">Page précédente</button>` : ""}${s.page + (s.span || 1) <= s.pages ? `<button class="btn small" id="s-next">Voir plus loin</button>` : ""}</div>`;
-  $$("[data-add]", box).forEach((b) => (b.onclick = async () => {
-    const r = s.results[+b.dataset.add]; b.disabled = true;
-    const c = { id: uid(), ownerId: S.owner, workspaceId: S.board, name: r.name, siret: r.siret, domains: [NAF_DOMAIN[r.naf] || "Informatique"], subdomain: r.nafLabel, detailedActivity: norm(r.legal) !== norm(r.name) ? "Société : " + title(r.legal) : "", effectif: r.effectif,
-      address: r.address, city: r.city, latitude: isFinite(r.lat) ? r.lat : null, longitude: isFinite(r.lng) ? r.lng : null, contact: "", email: "", phone: "", website: "", priority: "normal", favorite: false,
-      contactStatus: "not_contacted", followUpCount: 0, notes: "", sourceNote: "Annuaire des entreprises (État)", createdAt: nowISO(), deletedAt: "", deletedBy: "" };
-    await saveCompany(c, "create", "Ajoutée depuis l'annuaire"); toast(`${r.name} ajoutée.`); drawResults(); paintIcons(box);
+function dirKey(x) { return x.siret ? "s" + String(x.siret).replace(/\D/g, "") : "n" + norm(x.name).replace(/[^a-z0-9]/g, "").slice(0, 40) + (x.cp || ""); }
+function phoneOf(s) { const m = String(s || "").match(/(?:\+33\s?|0)[1-9](?:[\s.-]?\d{2}){4}/); return m ? m[0].replace(/[\s.-]/g, "").replace(/^\+33/, "0").replace(/(\d{2})(?=\d)/g, "$1 ").trim() : ""; }
+function mailOf(s) { const m = String(s || "").match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/); return m ? m[0].toLowerCase() : ""; }
+
+function parseEcoleDirecte(items) {
+  return items.map((e) => ({
+    source: "ed", name: title(e.libelle || ""), siret: String(e.siret || "").replace(/\D/g, ""), address: title([e.adresse1, e.adresse2, e.adresse3].filter(Boolean).join(" ")),
+    cp: String(e.cp || ""), city: title(e.ville || ""), phone: phoneOf(e.telephone) || (e.telephone || ""), email: mailOf(e.email), naf: e.nafCode || "", nafLabel: e.nafLibelle || "", sector: e.secteurActivite || "",
+    domains: domainsFromNaf(e.nafCode, [e.nafLibelle, e.secteurActivite, e.libelle].join(" ")),
+    tutors: (e.intervenantEntreprise || []).map((t) => ({ name: title([t.prenom, t.nom].filter(Boolean).join(" ")), role: t["fonction,"] || t.fonction || "", phone: phoneOf(t.tel) || (t.tel || ""), email: mailOf(t.mail) })).filter((t) => t.name || t.email || t.phone),
+    history: (e.historiqueStage || []).map((h) => ({ who: "", classe: h.classe || "", label: h.intitule || "", from: (h.debutStage || "").slice(0, 10), to: (h.finStage || "").slice(0, 10), source: "ed" })),
   }));
-  $("#s-prev") && ($("#s-prev").onclick = () => doSearch(Math.max(1, s.page - (s.span || 1))));
-  $("#s-next") && ($("#s-next").onclick = () => doSearch(s.page + (s.span || 1)));
+}
+function parseSkills(items) {
+  const cat = { "Informatique": "Informatique", "Réseaux & télécoms": "Réseaux", "Électronique": "Électronique", "Audiovisuel": "Audiovisuel", "Électrotechnique": "Électrotechnique", "Énergie": "Électrotechnique", "Industrie": "Industrie", "Tertiaire": "Autre" };
+  return items.map((c) => ({
+    source: "skills", name: c.name || "", siret: "", address: c.address || "", cp: c.zip_code || "", city: title(c.city || ""), phone: phoneOf(c.phone) || c.phone || "", email: "",
+    lat: c.lat ?? null, lng: c.lng ?? null, sector: (c.specialty_labels || []).join(", "), domains: [cat[c.specialty_category] || (c.is_audiovisuel ? "Audiovisuel" : "Autre")],
+    tutors: (c.tutors || []).map((t) => ({ name: t.name || [t.first_name, t.last_name].filter(Boolean).join(" "), role: t.function || "", phone: phoneOf(t.phone) || t.phone || "", email: mailOf(t.email) })),
+    history: c.history_count ? [{ who: "", classe: "", label: `${c.history_count} stage(s) enregistré(s) sur SkillsCIEL`, source: "skills" }] : [],
+    rating: c.rating_summary || null,
+  }));
+}
+function parseExcel(text) {
+  const wb = XLSX.read(text, { type: "string", raw: true, FS: "\t" });
+  const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: false });
+  const hi = rows.findIndex((r) => r.some((c) => /nom de l.?entreprise/i.test(c)));
+  if (hi < 0) throw new Error("Colonne « Nom de l'entreprise » introuvable dans le texte collé.");
+  const period = (rows.slice(0, hi).flat().find((c) => /pfmp/i.test(c)) || "").replace(/^.*?(PFMP\s*\S+).*?(du .*?\d{4}).*$/i, "$1 · $2").trim();
+  const H = rows[hi].map((c) => norm(c));
+  const col = (re, not) => H.findIndex((h) => re.test(h) && (!not || !not.test(h)));
+  const iNom = H.findIndex((h) => h === "nom"), iPre = col(/prenom/), iEnt = col(/nom de l.?entreprise/), iAdr = col(/adresse|lieu/), iTut = col(/tuteur|responsable|maitre/), iTel = col(/tel|contact|mail|coordonnee/, /entreprises contactees/);
+  const out = [];
+  rows.slice(hi + 1).forEach((r) => {
+    const name = String(r[iEnt] || "").trim(); if (!name || name.length < 2) return;
+    const tail = r.slice(iEnt + 1).join(" | "); const adr = iAdr >= 0 ? String(r[iAdr] || "") : "";
+    const cpm = adr.match(/\b(\d{5})\b\s*[—–-]?\s*([A-Za-zÀ-ÿ' -]{2,})?/);
+    const who = [r[iPre], iNom >= 0 ? r[iNom] : ""].map((x) => String(x || "").trim()).filter(Boolean).join(" ");
+    out.push({ source: "excel", name, siret: "", address: adr.replace(/\s*[—–-]\s*[A-Za-zÀ-ÿ' -]+$/, "").trim(), cp: cpm ? cpm[1] : "", city: cpm && cpm[2] ? title(cpm[2].trim()) : "", phone: "", email: "",
+      domains: domainsFromNaf("", name), tutors: iTut >= 0 && String(r[iTut] || "").trim() ? [{ name: String(r[iTut]).trim(), role: "Tuteur", phone: phoneOf(iTel >= 0 ? r[iTel] : tail), email: mailOf(iTel >= 0 ? r[iTel] : tail) }] : [],
+      history: who ? [{ who: title(who), classe: "CIEL", label: period || "PFMP", source: "excel" }] : [] });
+  });
+  return out;
+}
+function mergeInto(base, x) {
+  const m = { ...base };
+  ["name", "siret", "address", "cp", "city", "phone", "email", "website", "naf", "nafLabel", "sector"].forEach((k) => { if (!m[k] && x[k]) m[k] = x[k]; });
+  if ((m.lat == null || m.lat === "") && x.lat != null) { m.lat = x.lat; m.lng = x.lng; }
+  m.domains = [...new Set([...(m.domains || []).filter((d) => d !== "Autre"), ...(x.domains || []).filter((d) => d !== "Autre")])]; if (!m.domains.length) m.domains = ["Autre"];
+  const tk = (t) => mailOf(t.email) || norm(t.name);
+  const tut = [...(m.tutors || [])]; (x.tutors || []).forEach((t) => { const k = tk(t); const i = tut.findIndex((u) => k && tk(u) === k); if (i < 0) tut.push(t); else tut[i] = { ...t, ...Object.fromEntries(Object.entries(tut[i]).filter(([, v]) => v)) }; });
+  m.tutors = tut;
+  const hk = (h) => norm(h.who + h.classe + h.label + (h.from || ""));
+  const hist = [...(m.history || [])]; (x.history || []).forEach((h) => { if (!hist.some((g) => hk(g) === hk(h))) hist.push(h); }); m.history = hist;
+  m.sources = [...new Set([...(m.sources || []), x.source].filter(Boolean))];
+  if (x.rating && !m.rating) m.rating = x.rating;
+  return m;
+}
+async function importDirectory(items) {
+  const cur = new Map(S.dir.map((d) => [d.id, { ...d }]));
+  const byName = new Map(); S.dir.forEach((d) => { const n = norm(d.name).replace(/[^a-z0-9]/g, ""); if (!byName.has(n)) byName.set(n, []); byName.get(n).push(d.id); });
+  const touched = new Set();
+  for (const x of items) {
+    if (!x.name) continue;
+    let id = x.siret && cur.has(dirKey(x)) ? dirKey(x) : null;
+    if (!id) { const n = norm(x.name).replace(/[^a-z0-9]/g, ""); const c = (byName.get(n) || []).map((k) => cur.get(k)); const best = c.find((d) => (x.cp && d.cp === x.cp) || (x.city && norm(d.city) === norm(x.city))) || (c.length === 1 ? c[0] : null); if (best) id = best.id; }
+    if (!id) { id = dirKey(x); const n = norm(x.name).replace(/[^a-z0-9]/g, ""); if (!byName.has(n)) byName.set(n, []); byName.get(n).push(id); }
+    const merged = mergeInto(cur.get(id) || { id, createdAt: nowISO() }, x); merged.updatedAt = nowISO(); cur.set(id, merged); touched.add(id);
+  }
+  const ids = [...touched];
+  for (let i = 0; i < ids.length; i += 400) {
+    const b = FB.writeBatch(FB.db);
+    ids.slice(i, i + 400).forEach((id) => { const d = { ...cur.get(id) }; delete d.id; b.set(FB.doc(FB.db, "directory", id), d); });
+    await b.commit();
+  }
+  logAdmin("Répertoire", `${ids.length} fiches importées ou complétées`);
+  geocodeDirectory(ids.map((id) => cur.get(id)).filter((d) => d.lat == null && (d.address || d.city)));
+  return ids.length;
+}
+async function geocodeDirectory(list) {
+  for (const d of list) {
+    try {
+      const q = [d.address, d.cp, d.city].filter(Boolean).join(" ");
+      const j = await fetch(`https://api-adresse.data.gouv.fr/search/?limit=1&q=${encodeURIComponent(q)}`).then((r) => r.json());
+      const f = j.features && j.features[0];
+      if (f && f.properties.score > 0.4) await FB.updateDoc(FB.doc(FB.db, "directory", d.id), { lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], city: d.city || title(f.properties.city || ""), cp: d.cp || f.properties.postcode || "" });
+    } catch {}
+    await new Promise((r) => setTimeout(r, 120));
+  }
+}
+
+function rSearch() {
+  const el = $("#view"); const f = S.df;
+  el.innerHTML = `<div class="page">
+    <div class="hero"><div><p class="kicker">Entreprises sûres</p><h1 class="title">Répertoire</h1><p class="soft">Les entreprises qui ont déjà accueilli des élèves ou qui prennent des stagiaires en CIEL, avec leurs contacts. Sources : École Directe, SkillsCIEL et l'Excel de la classe.</p></div>
+      ${isAdmin() ? `<button class="btn" id="d-import">${ic("upload")}Importer des données</button>` : ""}</div>
+    <div class="card search-form dir-form">
+      <label>Rechercher<input id="d-q" placeholder="Nom, ville, activité, tuteur…" value="${esc(f.q)}"></label>
+      <label>Domaine<select id="d-dom"><option value="all">Tous les domaines</option>${DIR_DOMAINS.map((d) => `<option ${f.dom === d ? "selected" : ""}>${d}</option>`).join("")}</select></label>
+      <label>Autour de<div class="inline"><input id="d-place" placeholder="Ville" value="${esc(f.place)}"><button class="icon-btn" id="d-go" title="Trier par distance">${ic("locate")}</button></div></label>
+      <label>Rayon<select id="d-rad">${[10, 20, 30, 50, 80, 0].map((k) => `<option value="${k}" ${f.radius === k ? "selected" : ""}>${k ? k + " km" : "Partout"}</option>`).join("")}</select></label>
+      <label class="check-line"><input type="checkbox" id="d-hist" ${f.hist ? "checked" : ""}> Seulement celles qui ont déjà accueilli un élève de CIEL / SN</label>
+      <label class="check-line"><input type="checkbox" id="d-contact" ${f.contact ? "checked" : ""}> Seulement celles avec un e-mail ou un téléphone</label>
+    </div>
+    <div id="d-res"></div></div>`;
+  const upd = () => { f.q = $("#d-q").value; f.dom = $("#d-dom").value; f.radius = +$("#d-rad").value; f.hist = $("#d-hist").checked; f.contact = $("#d-contact").checked; drawDir(); };
+  $("#d-q").oninput = upd; $("#d-dom").onchange = upd; $("#d-rad").onchange = upd; $("#d-hist").onchange = upd; $("#d-contact").onchange = upd;
+  const near = async () => { const t = $("#d-place").value.trim(); f.place = t; if (!t) { f.center = null; return drawDir(); } const g = await geocode(t).catch(() => null); if (!g) return toast("Lieu introuvable."); f.center = g; drawDir(); };
+  $("#d-go").onclick = near; $("#d-place").onkeydown = (e) => { if (e.key === "Enter") near(); };
+  $("#d-import") && ($("#d-import").onclick = importModal);
+  drawDir();
+}
+function cielHist(d) { return (d.history || []).filter((h) => h.source === "excel" || h.source === "skills" || /ciel|sn/i.test(h.classe || "")); }
+function drawDir() {
+  const box = $("#d-res"); if (!box) return; const f = S.df; const q = norm(f.q);
+  if (!S.dir.length) { box.innerHTML = `<p class="empty">Le répertoire est vide pour le moment.${isAdmin() ? " Utilise « Importer des données »." : ""}</p>`; return; }
+  let list = S.dir.map((d) => ({ d, dist: f.center && d.lat != null ? km(f.center, { lat: +d.lat, lng: +d.lng }) : null }))
+    .filter(({ d, dist }) => (!q || norm([d.name, d.city, d.sector, d.nafLabel, (d.tutors || []).map((t) => t.name).join(" ")].join(" ")).includes(q)) &&
+      (f.dom === "all" || (d.domains || []).includes(f.dom)) && (!f.hist || cielHist(d).length) && (!f.contact || d.email || d.phone || (d.tutors || []).some((t) => t.email || t.phone)) &&
+      (!f.center || !f.radius || (dist != null && dist <= f.radius)));
+  list.sort((a, b) => (a.dist ?? 1e9) - (b.dist ?? 1e9) || cielHist(b.d).length - cielHist(a.d).length || a.d.name.localeCompare(b.d.name, "fr"));
+  const have = new Set(comps(true).map((c) => c.dirId).filter(Boolean));
+  const shown = list.slice(0, f.limit);
+  box.innerHTML = `<div class="list-h" style="padding:16px 4px 8px"><span><b>${list.length}</b> entreprises</span><span>${S.dir.length} dans le répertoire</span></div>
+    <div class="results">${shown.map(({ d, dist }) => { const h = cielHist(d); const t = (d.tutors || [])[0]; return `<div class="card result dir-card" data-dir="${d.id}">
+      <div class="row-main"><h4>${esc(d.name)}${h.length ? ` <span class="chip accent">${ic("users")} ${h.length} stage${h.length > 1 ? "s" : ""} CIEL</span>` : ""}</h4>
+        <div class="small soft">${esc(d.nafLabel || d.sector || "")}</div>
+        <div class="small">${ic("pin")} ${esc([d.address, d.cp, d.city].filter(Boolean).join(" ") || "Adresse à compléter")}${dist != null ? ` · <b>${dist.toFixed(1)} km</b>` : ""}</div>
+        <div class="small contacts">${d.phone ? `${ic("phone")} ${esc(d.phone)} ` : ""}${d.email ? `${ic("mail")} ${esc(d.email)} ` : ""}${t ? `${ic("user")} ${esc(t.name)}${(d.tutors || []).length > 1 ? " +" + ((d.tutors || []).length - 1) : ""}` : ""}</div>
+        <div class="chips">${(d.domains || []).map((x) => `<span class="chip">${esc(x)}</span>`).join("")}${(d.sources || []).map((s) => `<span class="chip src">${SRC_LABEL[s] || s}</span>`).join("")}</div></div>
+      <div class="row-btns">${have.has(d.id) ? `<span class="chip accent">${ic("check")} Dans ton tableau</span>` : canEdit() && board() ? `<button class="btn small primary" data-dadd="${d.id}">${ic("plus")}Ajouter</button>` : ""}</div></div>`; }).join("")}</div>
+    ${list.length > f.limit ? `<div class="row-btns center" style="margin:16px 0"><button class="btn small" id="d-more">Voir plus (${list.length - f.limit} restantes)</button></div>` : ""}`;
+  $$(".dir-card", box).forEach((c) => (c.onclick = (e) => { if (e.target.closest("button")) return; dirModal(S.dir.find((d) => d.id === c.dataset.dir)); }));
+  $$("[data-dadd]", box).forEach((b) => (b.onclick = () => addFromDir(S.dir.find((d) => d.id === b.dataset.dadd), b)));
+  $("#d-more") && ($("#d-more").onclick = () => { f.limit += 60; drawDir(); });
   paintIcons(box);
+}
+function dirModal(d) {
+  const h = d.history || [];
+  openModal(d.name, null, `
+    <div class="full">${(d.domains || []).map((x) => `<span class="chip accent">${esc(x)}</span> `).join("")}${(d.sources || []).map((s) => `<span class="chip src">${SRC_LABEL[s] || s}</span> `).join("")}</div>
+    <div class="full info">${ic("pin")}<div><div class="k">Adresse</div><div class="v">${esc([d.address, d.cp, d.city].filter(Boolean).join(" ") || "À compléter")}</div></div></div>
+    <div class="full info">${ic("building")}<div><div class="k">Entreprise</div><div class="v">${d.phone ? `<a href="tel:${esc(d.phone.replace(/\s/g, ""))}">${esc(d.phone)}</a>` : "Téléphone inconnu"} · ${d.email ? `<a href="mailto:${esc(d.email)}">${esc(d.email)}</a>` : "E-mail inconnu"}${d.website ? ` · <a href="${esc(d.website)}" target="_blank" rel="noopener">Site web</a>` : ""}</div>
+      <div class="small faint">${esc([d.nafLabel, d.sector].filter(Boolean).join(" · "))}${d.siret ? ` · SIRET ${esc(d.siret)} · <a href="https://annuaire-entreprises.data.gouv.fr/etablissement/${esc(d.siret)}" target="_blank" rel="noopener">fiche officielle</a>` : ""}</div></div></div>
+    <div class="full"><p class="section-t">Tuteurs et contacts (${(d.tutors || []).length})</p>${(d.tutors || []).map((t) => `<div class="tutor"><b>${esc(t.name || "Contact")}</b>${t.role ? ` <span class="soft small">· ${esc(t.role)}</span>` : ""}<div class="small">${t.phone ? `<a href="tel:${esc(t.phone.replace(/\s/g, ""))}">${esc(t.phone)}</a>` : ""}${t.phone && t.email ? " · " : ""}${t.email ? `<a href="mailto:${esc(t.email)}">${esc(t.email)}</a>` : ""}</div></div>`).join("") || `<p class="soft small">Aucun contact connu.</p>`}</div>
+    <div class="full"><p class="section-t">Élèves déjà passés (${h.length})</p>${h.map((x) => `<div class="small hist">${ic("users")} ${x.who ? `<b>${esc(x.who)}</b> · ` : ""}${esc(x.classe ? x.classe + " · " : "")}${esc(x.label || "")}${x.from ? ` (${fmtDate(x.from)} → ${fmtDate(x.to)})` : ""} <span class="faint">· ${SRC_LABEL[x.source] || ""}</span></div>`).join("") || `<p class="soft small">Pas d'historique connu.</p>`}</div>
+    ${canEdit() && board() ? `<div class="full row-btns"><button type="button" class="btn primary" id="dm-add">${ic("plus")}Ajouter à mon tableau</button>${isAdmin() ? `<button type="button" class="btn" id="dm-edit">${ic("edit")}Modifier</button>` : ""}</div>` : ""}`, null, (close) => {
+    $("#dm-add") && ($("#dm-add").onclick = async () => { await addFromDir(d); close(); });
+    $("#dm-edit") && ($("#dm-edit").onclick = () => { close(); dirEdit(d); });
+  });
+}
+function dirEdit(d) {
+  openModal("Modifier la fiche du répertoire", "Enregistrer", `
+    <label class="full">Nom<input id="de-name" value="${esc(d.name)}"></label>
+    <label>Téléphone<input id="de-phone" value="${esc(d.phone || "")}"></label><label>E-mail<input id="de-email" value="${esc(d.email || "")}"></label>
+    <label class="full">Site web<input id="de-web" value="${esc(d.website || "")}" placeholder="https://"></label>
+    <label class="full">Adresse<input id="de-addr" value="${esc(d.address || "")}"></label>
+    <label>Code postal<input id="de-cp" value="${esc(d.cp || "")}"></label><label>Ville<input id="de-city" value="${esc(d.city || "")}"></label>
+    <div class="full"><span class="lbl">Domaines</span><div class="checks">${DIR_DOMAINS.map((x) => `<label><input type="checkbox" class="de-dom" value="${x}" ${(d.domains || []).includes(x) ? "checked" : ""}>${x}</label>`).join("")}</div></div>
+    <div class="full"><button type="button" class="btn small danger" id="de-del">${ic("trash")}Retirer du répertoire</button></div>`, async () => {
+    let web = $("#de-web").value.trim(); if (web && !/^https?:\/\//i.test(web)) web = "https://" + web;
+    await FB.updateDoc(FB.doc(FB.db, "directory", d.id), { name: $("#de-name").value.trim(), phone: $("#de-phone").value.trim(), email: $("#de-email").value.trim(), website: web, address: $("#de-addr").value.trim(), cp: $("#de-cp").value.trim(), city: $("#de-city").value.trim(), domains: $$(".de-dom:checked").map((i) => i.value), updatedAt: nowISO() });
+    toast("Fiche du répertoire modifiée.");
+  }, () => { $("#de-del").onclick = async () => { if (!confirm(`Retirer « ${d.name} » du répertoire ?`)) return; await FB.deleteDoc(FB.doc(FB.db, "directory", d.id)); $("#modal").classList.add("hidden"); toast("Fiche retirée."); }; });
+}
+async function addFromDir(d, btn) {
+  if (!board()) return toast("Crée d'abord un tableau.");
+  if (btn) btn.disabled = true;
+  const t = (d.tutors || []).find((x) => x.email || x.phone) || (d.tutors || [])[0] || {};
+  const c = { id: uid(), ownerId: S.owner, workspaceId: S.board, dirId: d.id, name: d.name, siret: d.siret || "", domains: (d.domains || []).filter((x) => DOMAINS.includes(x)).length ? d.domains.filter((x) => DOMAINS.includes(x)) : ["Informatique"],
+    subdomain: d.nafLabel || d.sector || "", detailedActivity: (d.tutors || []).length > 1 ? "Autres contacts : " + d.tutors.slice(1).map((x) => [x.name, x.email, x.phone].filter(Boolean).join(" ")).join(" ; ") : "",
+    contact: t.name || "", email: t.email || d.email || "", phone: t.phone || d.phone || "", website: d.website || "", address: d.address || "", city: d.city || "", latitude: d.lat ?? null, longitude: d.lng ?? null,
+    priority: "normal", favorite: false, contactStatus: "not_contacted", followUpCount: 0, notes: "", sourceNote: "Répertoire (" + (d.sources || []).map((s) => SRC_LABEL[s]).join(", ") + ")", createdAt: nowISO(), deletedAt: "", deletedBy: "" };
+  await saveCompany(c, "create", "Ajoutée depuis le répertoire"); toast(`${d.name} ajoutée à ton tableau.`); drawDir();
+}
+function importModal() {
+  openModal("Importer dans le répertoire", "Importer", `
+    <label class="full">Source<select id="im-src"><option value="auto">Détection automatique</option><option value="ed">École Directe (JSON)</option><option value="skills">SkillsCIEL (JSON)</option><option value="excel">Excel copié (cellules)</option></select></label>
+    <label class="full">Colle les données ici<textarea id="im-txt" style="min-height:220px" placeholder="Colle ici (Ctrl+V)"></textarea></label>
+    <p class="full small faint" id="im-info">Les fiches sont fusionnées : une même entreprise n'est jamais en double. Les contacts et l'historique s'ajoutent.</p>`, async () => {
+    const txt = $("#im-txt").value.trim(); if (!txt) { toast("Rien à importer."); return false; }
+    let src = $("#im-src").value, items = [];
+    try {
+      if (src === "auto") src = txt.startsWith("{") || txt.startsWith("[") ? (JSON.parse(txt).source || "ed") : "excel";
+      if (src === "excel") items = parseExcel(txt);
+      else { const j = JSON.parse(txt); const arr = Array.isArray(j) ? j : j.items || j.data || j.companies || []; items = src === "skills" || j.source === "skills" ? parseSkills(arr) : parseEcoleDirecte(arr); }
+    } catch (e) { toast("Lecture impossible : " + e.message, 4500); return false; }
+    $("#im-info").textContent = `Import de ${items.length} lignes…`;
+    const n = await importDirectory(items);
+    toast(`${n} fiches ajoutées ou complétées dans le répertoire.`, 4500);
+  });
 }
 
 /* ================= Carte ================= */
