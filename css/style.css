@@ -408,3 +408,8 @@ tr.off td{opacity:.5}
 .dir-card:hover{transform:translateY(-1px)}
 .btn{transition:background .15s,border-color .15s,transform .1s}
 .btn:active{transform:scale(.97)}
+
+/* Répertoire : entreprises potentielles */
+.chip.pot{background:color-mix(in srgb,#d9822b 16%,transparent);color:#d9822b;border-color:color-mix(in srgb,#d9822b 40%,transparent)}
+.map-panel .check-line{display:flex;align-items:center;gap:6px}
+.map-panel select{width:100%;margin-top:4px}

@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=23";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=24";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -149,7 +149,7 @@ const S = {
   f: { q: "", dom: "all", st: "all", fav: false, trash: false },
   srch: { emp: true, q: "", dom: "CIEL", place: "", center: null, radius: 15, results: [], page: 1, pages: 1, total: null, loading: false },
   people: [], unsub: [], map: null, layer: null,
-  dir: [], df: { q: "", dom: "all", place: "", center: null, radius: 30, hist: false, contact: false, limit: 60 },
+  dir: [], df: { q: "", dom: "all", place: "", center: null, radius: 30, kind: "all", contact: false, limit: 60 },
 };
 let FB = {};
 const isAdmin = () => S.role === "admin";
@@ -746,7 +746,50 @@ function mailModal(c, type = "candidature") {
 
 /* ================= Répertoire (entreprises sûres : École Directe, SkillsCIEL, Excel de la classe) ================= */
 const DIR_DOMAINS = ["Informatique", "Réseaux", "Électronique", "Audiovisuel", "Électrotechnique", "Industrie", "Autre"];
-const SRC_LABEL = { ed: "École Directe", skills: "SkillsCIEL", excel: "Excel de la classe" };
+const SRC_LABEL = { ed: "École Directe", skills: "SkillsCIEL", excel: "Excel de la classe", sirene: "Annuaire officiel" };
+// Type d'une fiche : déjà accueilli un élève CIEL / SN, connue (autres stages) ou potentielle (aucun stagiaire connu).
+function dirKind(d) { return cielHist(d).length ? "ciel" : (d.history || []).length || (d.tutors || []).length ? "known" : "potential"; }
+const KIND = { ciel: ["Déjà accueilli CIEL", "#2f9e6e"], known: ["Déjà pris des stagiaires", "#4f7fd9"], potential: ["Potentielle (aucun stagiaire connu)", "#d9822b"] };
+
+/* Recherche d'entreprises potentielles dans l'annuaire officiel (recherche-entreprises.api.gouv.fr, gratuit). */
+const SIRENE_NAF = {
+  "62.01Z": "Programmation informatique", "62.02A": "Conseil en systèmes et logiciels informatiques", "62.02B": "Tierce maintenance informatique", "62.03Z": "Gestion d'installations informatiques", "62.09Z": "Autres activités informatiques",
+  "63.11Z": "Traitement de données, hébergement", "58.29C": "Édition de logiciels applicatifs", "95.11Z": "Réparation d'ordinateurs", "46.51Z": "Commerce de gros de matériel informatique", "47.41Z": "Magasin d'informatique",
+  "61.10Z": "Télécommunications filaires", "61.20Z": "Télécommunications sans fil", "61.90Z": "Autres télécommunications", "80.20Z": "Systèmes de sécurité (alarme, vidéo)", "95.12Z": "Réparation d'équipements de communication", "46.52Z": "Commerce de gros de composants électroniques", "47.42Z": "Magasin de téléphonie",
+  "26.11Z": "Fabrication de composants électroniques", "26.12Z": "Fabrication de cartes électroniques", "26.20Z": "Fabrication d'ordinateurs", "26.30Z": "Fabrication d'équipements de communication", "26.40Z": "Électronique grand public", "26.51A": "Instruments de navigation", "26.51B": "Instruments de mesure et de contrôle",
+  "27.11Z": "Moteurs et transformateurs électriques", "27.12Z": "Matériel de distribution électrique", "27.90Z": "Autres matériels électriques", "33.13Z": "Réparation de matériels électroniques", "33.14Z": "Réparation d'équipements électriques", "95.21Z": "Réparation d'électronique grand public",
+  "59.11A": "Production de films pour la télévision", "59.11B": "Production de films institutionnels", "59.11C": "Production de films pour le cinéma", "59.12Z": "Post-production vidéo", "60.10Z": "Radio", "60.20A": "Télévision", "90.02Z": "Soutien au spectacle (son, lumière)",
+  "43.21A": "Installation électrique", "43.21B": "Installation électrique sur la voie publique", "71.12B": "Ingénierie, études techniques",
+};
+const BIG_ONLY = new Set(["43.21A", "43.21B", "71.12B", "47.41Z", "47.42Z"]); // secteurs très nombreux : seulement les entreprises de 10 salariés et plus
+const SCHOOL = { lat: 46.958, lng: -0.893 };
+async function scanSirene(btn, dry = false) {
+  const depts = ["85", "49", "79", "44", "17", "86"]; const out = new Map(); let done = 0; const naf = Object.keys(SIRENE_NAF); const total = naf.length * depts.length;
+  const get = async (u) => { for (let k = 0; k < 4; k++) { const r = await fetch(u); if (r.status === 429) { await new Promise((x) => setTimeout(x, 1500 * (k + 1))); continue; } return r.ok ? r.json() : null; } return null; };
+  for (const code of naf) for (const dep of depts) {
+    const eff = BIG_ONLY.has(code) ? "11,12,21,22,31,32,41,42,51,52,53" : "01,02,03,11,12,21,22,31,32,41,42,51,52,53";
+    for (let page = 1; page <= 20; page++) {
+      const j = await get(`https://recherche-entreprises.api.gouv.fr/search?activite_principale=${code}&departement=${dep}&etat_administratif=A&tranche_effectif_salarie=${eff}&per_page=25&page=${page}`);
+      await new Promise((x) => setTimeout(x, 170));
+      if (!j || !j.results) break;
+      for (const r of j.results) for (const e of r.matching_etablissements || []) {
+        if (e.etat_administratif !== "A" || !e.latitude || !String(e.code_postal || "").startsWith(dep) || e.activite_principale !== code) continue;
+        const pos = { lat: +e.latitude, lng: +e.longitude }; const dist = km(SCHOOL, pos);
+        if (dep !== "85" && dist > 65) continue;
+        const raw = (e.liste_enseignes && e.liste_enseignes[0]) || e.nom_commercial || r.nom_raison_sociale || r.nom_complet || "";
+        const name = title(raw.replace(/\s*\(.*\)\s*$/, "").trim()); if (!name) continue;
+        out.set(e.siret, { name, siret: e.siret, address: String(e.adresse || "").replace(/\s\d{5}\s.*$/, ""), cp: e.code_postal, city: title(e.libelle_commune || ""), lat: pos.lat, lng: pos.lng, naf: code, nafLabel: SIRENE_NAF[code], sector: SIRENE_NAF[code], domains: domainsFromNaf(code), source: "sirene", tutors: [], history: [] });
+      }
+      if (page >= (j.total_pages || 1)) break;
+    }
+    done++; if (btn) btn.textContent = `Recherche : ${done}/${total} · ${out.size} trouvées`;
+  }
+  if (dry) return [...out.values()];
+  // on ne remplace jamais une fiche existante : on complète seulement
+  const n = await importDirectory([...out.values()]);
+  if (btn) btn.textContent = `${n} entreprises ajoutées ou complétées`;
+  toast(`${n} entreprises potentielles ajoutées ou complétées.`, 5000);
+}
 let dirUnsub = null;
 function listenDirectory() {
   if (dirUnsub) return;
@@ -823,7 +866,7 @@ function parseExcel(text) {
   if (!out.length) throw new Error("Colonne « Nom de l'entreprise » introuvable.");
   return out;
 }
-window.__sfParse = { parseExcel, parseEcoleDirecte, parseSkills };
+window.__sfParse = { parseExcel, parseEcoleDirecte, parseSkills, scanSirene: (...a) => scanSirene(...a), importDirectory: (x) => importDirectory(x) };
 function mergeInto(base, x) {
   const m = { ...base };
   ["name", "siret", "address", "cp", "city", "phone", "email", "website", "naf", "nafLabel", "sector"].forEach((k) => { if (!m[k] && x[k]) m[k] = x[k]; });
@@ -871,25 +914,27 @@ async function geocodeDirectory(list) {
   }
 }
 
+function confirmSoft(btn) { if (btn.dataset.ok) return true; btn.dataset.ok = 1; btn.textContent = "Cliquer encore pour lancer (2 à 5 min)"; return false; }
 function rSearch() {
   const el = $("#view"); const f = S.df;
   el.innerHTML = `<div class="page">
-    <div class="hero"><div><p class="kicker">Entreprises sûres</p><h1 class="title">Répertoire</h1><p class="soft">Les entreprises qui ont déjà accueilli des élèves ou qui prennent des stagiaires en CIEL, avec leurs contacts. Sources : École Directe, SkillsCIEL et l'Excel de la classe.</p></div>
-      ${isAdmin() ? `<div class="row-btns"><button class="btn" id="d-web">${ic("globe")}Compléter les sites web</button><button class="btn" id="d-import">${ic("upload")}Importer des données</button></div>` : ""}</div>
+    <div class="hero"><div><p class="kicker">Entreprises sûres</p><h1 class="title">Répertoire</h1><p class="soft">Les entreprises qui ont déjà accueilli des élèves, et celles qui pourraient en prendre dans les domaines de CIEL. Sources : École Directe, SkillsCIEL, l'Excel de la classe et l'annuaire officiel des entreprises.</p></div>
+      ${isAdmin() ? `<div class="row-btns"><button class="btn" id="d-sirene">${ic("search")}Ajouter des entreprises potentielles</button><button class="btn" id="d-web">${ic("globe")}Compléter les sites web</button><button class="btn" id="d-import">${ic("upload")}Importer des données</button></div>` : ""}</div>
     <div class="card search-form dir-form">
       <label>Rechercher<input id="d-q" placeholder="Nom, ville, activité, tuteur…" value="${esc(f.q)}"></label>
       <label>Domaine<select id="d-dom"><option value="all">Tous les domaines</option>${DIR_DOMAINS.map((d) => `<option ${f.dom === d ? "selected" : ""}>${d}</option>`).join("")}</select></label>
       <label>Autour de<div class="inline"><input id="d-place" placeholder="Ville" value="${esc(f.place)}"><button class="icon-btn" id="d-go" title="Trier par distance">${ic("locate")}</button></div></label>
       <label>Rayon<select id="d-rad">${[10, 20, 30, 50, 80, 0].map((k) => `<option value="${k}" ${f.radius === k ? "selected" : ""}>${k ? k + " km" : "Partout"}</option>`).join("")}</select></label>
-      <label class="check-line"><input type="checkbox" id="d-hist" ${f.hist ? "checked" : ""}> Seulement celles qui ont déjà accueilli un élève de CIEL / SN</label>
+      <label>Type<select id="d-kind"><option value="all">Toutes</option>${Object.entries(KIND).map(([k, [l]]) => `<option value="${k}" ${f.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <label class="check-line"><input type="checkbox" id="d-contact" ${f.contact ? "checked" : ""}> Seulement celles avec un e-mail ou un téléphone</label>
     </div>
     <div id="d-res"></div></div>`;
-  const upd = () => { f.q = $("#d-q").value; f.dom = $("#d-dom").value; f.radius = +$("#d-rad").value; f.hist = $("#d-hist").checked; f.contact = $("#d-contact").checked; drawDir(); };
-  $("#d-q").oninput = upd; $("#d-dom").onchange = upd; $("#d-rad").onchange = upd; $("#d-hist").onchange = upd; $("#d-contact").onchange = upd;
+  const upd = () => { f.q = $("#d-q").value; f.dom = $("#d-dom").value; f.radius = +$("#d-rad").value; f.kind = $("#d-kind").value; f.contact = $("#d-contact").checked; drawDir(); };
+  $("#d-q").oninput = upd; $("#d-dom").onchange = upd; $("#d-rad").onchange = upd; $("#d-kind").onchange = upd; $("#d-contact").onchange = upd;
   const near = async () => { const t = $("#d-place").value.trim(); f.place = t; if (!t) { f.center = null; return drawDir(); } const g = await geocode(t).catch(() => null); if (!g) return toast("Lieu introuvable."); f.center = g; drawDir(); };
   $("#d-go").onclick = near; $("#d-place").onkeydown = (e) => { if (e.key === "Enter") near(); };
   $("#d-import") && ($("#d-import").onclick = importModal);
+  $("#d-sirene") && ($("#d-sirene").onclick = (e) => { if (!confirmSoft(e.currentTarget)) return; e.currentTarget.disabled = true; scanSirene(e.currentTarget).catch(() => toast("Recherche interrompue.")).finally(() => { const b = $("#d-sirene"); if (b) b.disabled = false; }); });
   $("#d-web") && ($("#d-web").onclick = (e) => { e.currentTarget.disabled = true; enrichWebsites(e.currentTarget).finally(() => { const b = $("#d-web"); if (b) b.disabled = false; }); });
   drawDir();
 }
@@ -899,14 +944,14 @@ function drawDir() {
   if (!S.dir.length) { box.innerHTML = `<p class="empty">Le répertoire est vide pour le moment.${isAdmin() ? " Utilise « Importer des données »." : ""}</p>`; return; }
   let list = S.dir.map((d) => ({ d, dist: f.center && d.lat != null ? km(f.center, { lat: +d.lat, lng: +d.lng }) : null }))
     .filter(({ d, dist }) => (!q || norm([d.name, d.city, d.sector, d.nafLabel, (d.tutors || []).map((t) => t.name).join(" ")].join(" ")).includes(q)) &&
-      (f.dom === "all" || (d.domains || []).includes(f.dom)) && (!f.hist || cielHist(d).length) && (!f.contact || d.email || d.phone || (d.tutors || []).some((t) => t.email || t.phone)) &&
+      (f.dom === "all" || (d.domains || []).includes(f.dom)) && (!f.kind || f.kind === "all" || dirKind(d) === f.kind) && (!f.contact || d.email || d.phone || (d.tutors || []).some((t) => t.email || t.phone)) &&
       (!f.center || !f.radius || (dist != null && dist <= f.radius)));
   list.sort((a, b) => (a.dist ?? 1e9) - (b.dist ?? 1e9) || cielHist(b.d).length - cielHist(a.d).length || a.d.name.localeCompare(b.d.name, "fr"));
   const have = new Set(comps(true).map((c) => c.dirId).filter(Boolean));
   const shown = list.slice(0, f.limit);
   box.innerHTML = `<div class="list-h" style="padding:16px 4px 8px"><span><b>${list.length}</b> entreprises</span><span>${S.dir.length} dans le répertoire</span></div>
     <div class="results">${shown.map(({ d, dist }) => { const h = cielHist(d); const t = (d.tutors || [])[0]; return `<div class="card result dir-card" data-dir="${d.id}">
-      <div class="row-main"><h4>${esc(d.name)}${h.length ? ` <span class="chip accent">${ic("users")} ${h.length} stage${h.length > 1 ? "s" : ""} CIEL</span>` : ""}</h4>
+      <div class="row-main"><h4>${esc(d.name)}${h.length ? ` <span class="chip accent">${ic("users")} ${h.length} stage${h.length > 1 ? "s" : ""} CIEL</span>` : dirKind(d) === "potential" ? ` <span class="chip pot">Aucun stagiaire connu</span>` : ""}</h4>
         <div class="small soft">${esc(d.nafLabel || d.sector || "")}</div>
         <div class="small">${ic("pin")} ${esc([d.address, d.cp, d.city].filter(Boolean).join(" ") || "Adresse à compléter")}${dist != null ? ` · <b>${dist.toFixed(1)} km</b>` : ""}</div>
         <div class="small contacts">${d.website ? `<a href="${esc(d.website)}" target="_blank" rel="noopener" class="weblink">${ic("globe")} ${esc(d.website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))}</a> ` : ""}${d.phone ? `${ic("phone")} ${esc(d.phone)} ` : ""}${d.email ? `${ic("mail")} ${esc(d.email)} ` : ""}${t ? `${ic("user")} ${esc(t.name)}${(d.tutors || []).length > 1 ? " +" + ((d.tutors || []).length - 1) : ""}` : ""}</div>
@@ -950,7 +995,7 @@ function dirModal(d) {
       ${poleNames.length > 1 ? `<div class="pole-tabs">${poleNames.map((p, k) => `<button type="button" data-pole="${esc(p)}" class="${k === 0 ? "on" : ""}">${esc(p)} <em>${groups[p].length}</em></button>`).join("")}<button type="button" data-pole="*">Tous</button></div>` : ""}
       <div id="dm-tutors">${tutors.length ? "" : `<p class="soft small">Aucun contact connu.</p>`}</div>
       <p class="small faint">Le pôle (audiovisuel, informatique…) est déduit de la fonction ou de l'adresse e-mail quand elle l'indique. « Autre » = fonction inconnue : demande à l'accueil de l'entreprise.</p></div>
-    <div class="full"><p class="section-t">Élèves déjà passés (${h.length})</p>${h.map((x) => `<div class="small hist">${ic("users")} ${x.who ? `<b>${esc(x.who)}</b> · ` : ""}${esc(x.classe ? x.classe + " · " : "")}${esc(x.label || "")}${x.from ? ` (${fmtDate(x.from)} → ${fmtDate(x.to)})` : ""} <span class="faint">· ${SRC_LABEL[x.source] || ""}</span></div>`).join("") || `<p class="soft small">Pas d'historique connu.</p>`}</div>
+    <div class="full"><p class="section-t">Élèves déjà passés (${h.length})</p>${h.map((x) => `<div class="small hist">${ic("users")} ${x.who ? `<b>${esc(x.who)}</b> · ` : ""}${esc(x.classe ? x.classe + " · " : "")}${esc(x.label || "")}${x.from ? ` (${fmtDate(x.from)} → ${fmtDate(x.to)})` : ""} <span class="faint">· ${SRC_LABEL[x.source] || ""}</span></div>`).join("") || `<p class="soft small">Aucun élève connu dans cette entreprise pour l'instant. C'est une entreprise potentielle : son activité correspond à CIEL, mais il faut la contacter pour savoir si elle prend des stagiaires.</p>`}</div>
     ${canEdit() && board() ? `<div class="full row-btns"><button type="button" class="btn primary" id="dm-add">${ic("plus")}Ajouter à mon tableau</button>${isAdmin() ? `<button type="button" class="btn" id="dm-edit">${ic("edit")}Modifier</button>` : ""}</div>` : ""}`, null, (close) => {
     const show = (p) => { $("#dm-tutors").innerHTML = (p === "*" ? tutors : (groups[p] || []).map((x) => x.t)).map(tutorHtml).join(""); paintIcons($("#dm-tutors")); $$("[data-pole]").forEach((b) => b.classList.toggle("on", b.dataset.pole === p)); };
     if (tutors.length) show(poleNames[0] || "*");
@@ -1057,12 +1102,14 @@ function tileLayer() {
 function rMap() {
   const el = $("#view"); const b = board(); if (!b) return noBoard(el);
   const list = comps().filter((c) => c.latitude && c.longitude);
-  S.mapDir = S.mapDir ?? false;
+  S.mapKinds = S.mapKinds || new Set(["ciel"]); S.mapDom = S.mapDom || "all";
   if (!S.map) {
     el.innerHTML = `<div class="map-page"><div class="map-wrap"><div id="mapBox"></div>
       <div class="map-panel card"><div class="w-h">${ic("map")}<span>${esc(b.name)}</span></div>
         <div class="legend">${STATUS.map(([k, l, c]) => `<span><i class="ldot" style="background:${c}"></i>${l}</span>`).join("")}</div>
-        <label class="check-line small"><input type="checkbox" id="mp-dir" ${S.mapDir ? "checked" : ""}> Afficher aussi le répertoire (${(S.dir || []).filter((d) => d.lat != null).length})</label>
+        <p class="section-t" style="margin:10px 0 4px">Répertoire</p>
+        ${Object.entries(KIND).map(([k, [l, c]]) => `<label class="check-line small"><input type="checkbox" class="mp-kind" value="${k}" ${S.mapKinds.has(k) ? "checked" : ""}><i class="ldot" style="background:${c}"></i>${l} (<span data-kc="${k}">0</span>)</label>`).join("")}
+        <label class="small">Domaine<select id="mp-dom"><option value="all">Tous</option>${DIR_DOMAINS.map((d) => `<option ${S.mapDom === d ? "selected" : ""}>${d}</option>`).join("")}</select></label>
         <p class="small faint" id="mp-count"></p></div>
       <div id="mapCard" class="card map-card hidden"></div></div></div>`;
     S.map = L.map("mapBox", { zoomControl: false }).setView([46.87, -0.95], 10);
@@ -1071,8 +1118,9 @@ function rMap() {
     S.layer = L.markerClusterGroup ? L.markerClusterGroup({ iconCreateFunction: clusterIcon, showCoverageOnHover: false, maxClusterRadius: 45 }) : L.layerGroup();
     S.dirLayer = L.markerClusterGroup ? L.markerClusterGroup({ iconCreateFunction: (c) => { const n = c.getChildCount(); return L.divIcon({ html: `<div class="cl cl-dir"><span>${n}</span></div>`, className: "cl-wrap", iconSize: [36, 36] }); }, showCoverageOnHover: false, maxClusterRadius: 50 }) : L.layerGroup();
     S.map.addLayer(S.layer);
-    if (S.mapDir) S.map.addLayer(S.dirLayer);
-    $("#mp-dir").onchange = (e) => { S.mapDir = e.target.checked; if (S.mapDir) S.map.addLayer(S.dirLayer); else S.map.removeLayer(S.dirLayer); };
+    S.map.addLayer(S.dirLayer);
+    $$(".mp-kind").forEach((c) => (c.onchange = () => { c.checked ? S.mapKinds.add(c.value) : S.mapKinds.delete(c.value); rMap(); }));
+    $("#mp-dom").onchange = (e) => { S.mapDom = e.target.value; rMap(); };
     S.map.on("click", () => $("#mapCard").classList.add("hidden"));
     if (list.length) S.map.fitBounds(L.latLngBounds(list.map((c) => [+c.latitude, +c.longitude])).pad(0.3), { maxZoom: 13 });
   }
@@ -1084,11 +1132,14 @@ function rMap() {
       .on("click", () => { const box = $("#mapCard"); box.classList.remove("hidden"); box.innerHTML = companyCard(c, true); bindCard(box, c, () => box.classList.add("hidden")); });
   });
   const have = new Set(list.map((c) => c.dirId).filter(Boolean));
-  (S.dir || []).filter((d) => d.lat != null && !have.has(d.id)).forEach((d) => {
-    L.marker([+d.lat, +d.lng], { icon: pinIcon(cielHist(d).length ? "#8a94a6" : "#5b6472", "book", true) }).addTo(S.dirLayer)
-      .bindTooltip(`<b>${esc(d.name)}</b><br>Répertoire${cielHist(d).length ? " · " + cielHist(d).length + " stage(s) CIEL" : ""}`, { direction: "top", className: "pin-tip" })
+  const kc = { ciel: 0, known: 0, potential: 0 };
+  (S.dir || []).filter((d) => d.lat != null && !have.has(d.id) && (S.mapDom === "all" || (d.domains || []).includes(S.mapDom))).forEach((d) => {
+    const k = dirKind(d); kc[k]++; if (!S.mapKinds.has(k)) return;
+    L.marker([+d.lat, +d.lng], { icon: pinIcon(KIND[k][1], k === "potential" ? "search" : "book", true) }).addTo(S.dirLayer)
+      .bindTooltip(`<b>${esc(d.name)}</b><br>${esc(d.nafLabel || d.sector || "")}<br>${k === "ciel" ? cielHist(d).length + " stage(s) CIEL" : KIND[k][0]}`, { direction: "top", className: "pin-tip" })
       .on("click", () => dirModal(d));
   });
+  Object.entries(kc).forEach(([k, n]) => { const x = $(`[data-kc="${k}"]`); if (x) x.textContent = n; });
   $("#mp-count").textContent = `${list.length} entreprise(s) de ton tableau sur la carte${comps().length - list.length ? ` · ${comps().length - list.length} sans adresse` : ""}.`;
   setTimeout(() => S.map && S.map.invalidateSize(), 60);
 }
