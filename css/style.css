@@ -167,6 +167,8 @@ h1.title{font-size:32px;font-weight:900;margin:0 0 6px;letter-spacing:-.02em;lin
 /* Rechercher */
 .search-form{display:grid;grid-template-columns:1.4fr .6fr .9fr 1.2fr auto;gap:12px;align-items:end}
 .search-form .inline{margin:0}
+.check-line{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-weight:500}
+.check-line input{width:auto}
 .results{display:grid;gap:10px}
 .result{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:14px 18px}
 .result h4{margin:0 0 4px;font-size:15px}

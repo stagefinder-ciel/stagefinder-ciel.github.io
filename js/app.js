@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=5";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=6";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -108,7 +108,7 @@ const S = {
   me: null, role: "eleve", owner: null, ownerName: "", boards: [], companies: [], comments: [], board: null,
   view: "home", sel: null, exMode: localStorage.getItem("sf-exmode") || "list",
   f: { q: "", dom: "all", st: "all", fav: false, trash: false },
-  srch: { q: "", dom: "CIEL", place: "", center: null, radius: 15, results: [], page: 1, pages: 1, total: null, loading: false },
+  srch: { emp: true, q: "", dom: "CIEL", place: "", center: null, radius: 15, results: [], page: 1, pages: 1, total: null, loading: false },
   people: [], unsub: [], map: null, layer: null,
 };
 let FB = {};
@@ -423,7 +423,7 @@ function companyCard(c, compact = false) {
   const k = stKey(c); const st = ST[k]; const ed = canEdit();
   const cms = S.comments.filter((m) => m.target === c.id);
   const maps = c.latitude ? `https://www.google.com/maps/dir/?api=1&destination=${c.latitude},${c.longitude}` : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent([c.address, c.city].filter(Boolean).join(" "))}`;
-  if (c.deletedAt) return `<div class="detail-top"><span class="pill">Dans la corbeille</span><button class="icon-btn" data-x>${ic("close")}</button></div><h2>${esc(c.name)}</h2><p class="soft">Supprimée le ${fmtDT(c.deletedAt)}.</p>${ed ? `<button class="btn primary" data-restore>Restaurer la fiche</button>` : ""}`;
+  if (c.deletedAt) return `<div class="detail-top"><span class="pill">Dans la corbeille</span><button class="icon-btn" data-x>${ic("close")}</button></div><h2>${esc(c.name)}</h2><p class="soft">Supprimée le ${fmtDT(c.deletedAt)}.</p>${ed ? `<div class="row-btns"><button class="btn primary" data-restore>Restaurer la fiche</button><button class="btn danger" data-purge>Supprimer définitivement</button></div>` : ""}`;
   return `<div class="detail-top"><span class="pill" style="--sc:${st.color}">${st.label}</span>
     <div class="row-btns">${compact || !ed ? "" : `<button class="icon-btn ${c.favorite ? "on" : ""}" data-fav title="Favori">${ic("star")}</button><button class="icon-btn" data-edit title="Modifier">${ic("edit")}</button><button class="icon-btn danger" data-del title="Supprimer">${ic("trash")}</button>`}<button class="icon-btn" data-x title="Fermer">${ic("close")}</button></div></div>
     <h2>${esc(c.name)}</h2><p class="soft" style="margin:0 0 8px">${esc(c.subdomain || "Activité à préciser")}${c.effectif ? " · " + esc(c.effectif) : ""}</p>
@@ -450,6 +450,10 @@ function bindCard(root, c, onClose) {
   const q = (s) => root.querySelector(s);
   q("[data-x]").onclick = onClose;
   q("[data-restore]") && (q("[data-restore]").onclick = async () => { await saveCompany({ ...c, deletedAt: "", deletedBy: "" }, "restore", "Fiche restaurée"); toast("Fiche restaurée."); });
+  q("[data-purge]") && (q("[data-purge]").onclick = async () => {
+    if (!confirm(`Supprimer définitivement « ${c.name} » ? Cette action ne peut pas être annulée.`)) return;
+    await FB.deleteDoc(dref("companies", c.id)); log("delete", c.name, "Supprimée définitivement"); S.sel = null; toast("Fiche supprimée définitivement.");
+  });
   q("[data-fav]") && (q("[data-fav]").onclick = () => toggleFav(c.id));
   q("[data-edit]") && (q("[data-edit]").onclick = () => companyModal(c));
   q("[data-del]") && (q("[data-del]").onclick = async () => { if (!confirm(`Mettre « ${c.name} » à la corbeille ?`)) return; await saveCompany({ ...c, deletedAt: nowISO(), deletedBy: S.me.name }, "delete", "Fiche supprimée"); S.sel = null; toast("Fiche mise à la corbeille."); });
@@ -567,6 +571,7 @@ function rSearch() {
       <label>Domaine<select id="s-dom"><option value="CIEL">Tous (CIEL)</option>${Object.keys(NAF).map((d) => `<option ${s.dom === d ? "selected" : ""}>${d}</option>`).join("")}</select></label>
       <label>Nom ou mot-clé <span class="faint">(facultatif)</span><input id="s-q" placeholder="ex. alarme, Orange…" value="${esc(s.q)}"></label>
       <button class="btn primary" id="s-go">${ic("search")}Chercher</button>
+      <label class="check-line"><input type="checkbox" id="s-emp" ${s.emp ? "checked" : ""}> Seulement les entreprises avec des salariés (elles prennent plus souvent des stagiaires)</label>
     </div>
     <div id="s-res"></div>
     <details class="card terms-box"><summary>${ic("book")} Mots-clés utiles pour chercher et te présenter</summary><div class="terms">${TERMS.map(([t, k]) => `<div><b>${t}</b><div class="chips">${k.map((x) => `<span class="chip">${x}</span>`).join("")}</div></div>`).join("")}</div></details>
@@ -582,7 +587,8 @@ async function doSearch(page) {
   if (!place) return toast("Indique une ville ou un code postal.");
   if (place !== s.place || !s.center) { const g = await geocode(place).catch(() => null); if (!g) return toast("Lieu introuvable."); s.center = g; s.place = place; }
   s.loading = true; s.page = page; drawResults();
-  const codes = (s.dom === "CIEL" ? Object.keys(NAF_ALL) : Object.keys(NAF[s.dom])).join(",");
+  s.emp = $("#s-emp").checked;
+  const codes = (s.dom === "CIEL" ? Object.keys(NAF_ALL).filter((k) => !["43.21A", "47.41Z", "46.51Z"].includes(k)) : Object.keys(NAF[s.dom])).join(",");
   const base = "https://recherche-entreprises.api.gouv.fr";
   let url;
   if (s.q) { const dep = await deptOf(s.center); url = `${base}/search?q=${encodeURIComponent(s.q)}&etat_administratif=A&per_page=25&page=${page}${dep ? "&departement=" + dep : ""}`; }
@@ -599,7 +605,7 @@ async function doSearch(page) {
         return { siret: x.siret, name: title(ens || e.nom_complet), legal: e.nom_complet, naf, nafLabel: NAF_ALL[naf] || "", address: title(String(x.adresse || "").replace(/\s\d{5}\s.*$/, "")), city: title(x.libelle_commune || ""), lat, lng,
           dist: isFinite(lat) && isFinite(lng) ? km(s.center, { lat, lng }) : 999, effectif: EFFECTIF[x.tranche_effectif_salarie || e.tranche_effectif_salarie] || "" };
       });
-    }).filter((r) => { if (seen.has(r.siret)) return false; seen.add(r.siret); return !s.q || r.dist <= s.radius + 0.5; }).sort((a, b) => a.dist - b.dist);
+    }).filter((r) => { if (seen.has(r.siret)) return false; seen.add(r.siret); return (!s.q || r.dist <= s.radius + 0.5) && (!s.emp || !["Sans salarié", "0 salarié", ""].includes(r.effectif)); }).sort((a, b) => a.dist - b.dist);
   } catch { s.results = []; s.total = 0; toast("L'annuaire ne répond pas. Réessaie."); }
   s.loading = false; drawResults();
 }
@@ -610,9 +616,9 @@ function drawResults() {
   const box = $("#s-res"); if (!box) return; const s = S.srch;
   if (s.loading) { box.innerHTML = `<p class="soft" style="padding:16px">Recherche dans l'annuaire…</p>`; return; }
   if (s.total === null) { box.innerHTML = ""; return; }
-  if (!s.results.length) { box.innerHTML = `<p class="empty">Aucun établissement trouvé. Agrandis le rayon, change de domaine ou de mot-clé.</p>`; return; }
+  if (!s.results.length) { box.innerHTML = `<p class="empty">Aucun établissement sur cette page. ${s.page < s.pages ? `<button class="btn small" id="s-next">Page suivante</button>` : "Agrandis le rayon, change de domaine ou décoche « avec des salariés »."}</p>`; $("#s-next") && ($("#s-next").onclick = () => doSearch(s.page + 1)); return; }
   const have = new Set(comps(true).map((c) => c.siret).filter(Boolean));
-  box.innerHTML = `<div class="list-h" style="padding:16px 4px 8px"><span><b>${s.results.length}</b> établissements${s.pages > 1 ? ` · page ${s.page}/${s.pages}` : ""}</span><span>Source : annuaire-entreprises.data.gouv.fr</span></div>
+  box.innerHTML = `<div class="list-h" style="padding:16px 4px 8px"><span><b>${s.results.length}</b> établissements sur cette page${s.pages > 1 ? ` · page ${s.page}/${s.pages}` : ""}</span><span>Source : annuaire-entreprises.data.gouv.fr</span></div>
     <div class="results">${s.results.map((r, i) => `<div class="card result"><div class="row-main"><h4>${esc(r.name)}</h4>
       <div class="small soft">${esc(r.nafLabel || r.naf)}${r.effectif ? " · " + esc(r.effectif) : ""}</div>
       <div class="small">${esc(r.address)}${r.address ? ", " : ""}${esc(r.city)} · <b>${r.dist < 999 ? r.dist.toFixed(1) + " km" : "distance ?"}</b></div></div>
