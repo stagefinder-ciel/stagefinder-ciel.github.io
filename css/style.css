@@ -221,7 +221,7 @@ tr.off td{opacity:.5}
 .themes button.on{outline-color:var(--accent)}
 .themes.big{display:grid;grid-template-columns:repeat(3,1fr);border:none;padding:0;gap:10px;background:none}
 .themes.big button{width:100%;height:64px;border-radius:14px;display:flex;align-items:flex-end;padding:8px 10px}
-.themes.big button span{display:block;font-size:12px;font-weight:700;color:#fff;text-shadow:0 1px 3px #0009}
+.themes.big button span{display:block;font-size:12px;font-weight:700;color:#fff;background:#0009;padding:2px 8px;border-radius:8px}
 .more-btn{display:none!important}
 
 /* ---------- Écrans peu hauts (portable, tablette) ---------- */
