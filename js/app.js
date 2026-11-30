@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=9";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=10";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);

@@ -219,6 +219,15 @@ tr.off td{opacity:.5}
 .themes.big button{width:30px;height:30px}
 .more-btn{display:none!important}
 
+/* ---------- Écrans peu hauts (portable, tablette) ---------- */
+@media (min-width:761px){ .sidebar{overflow-y:auto;scrollbar-width:none} .sidebar::-webkit-scrollbar{display:none} }
+@media (min-width:761px) and (max-height:800px){
+  .nav{gap:2px;margin-top:10px}
+  .nav button,.nav-bottom>button{padding:6px 0}
+  .sidebar{padding:10px 0}
+  .logo{width:40px;height:40px}.logo::after{inset:10px}
+}
+
 /* ---------- Écrans moyens (petit PC, tablette paysage) ---------- */
 @media (max-width:1180px){
   .split{grid-template-columns:1fr}
