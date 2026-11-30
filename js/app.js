@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=7";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=8";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -597,7 +597,7 @@ async function doSearch(page) {
   try {
     const span = s.emp ? 3 : 1; const raw = [];
     for (let p = page; p < page + span; p++) {
-      const j = await fetch(url.replace(/page=\d+/, "page=" + p)).then((r) => r.json());
+      const j = await fetch(url.replace(/&page=\d+/, "&page=" + p)).then((r) => r.json());
       s.total = j.total_results || 0; s.pages = j.total_pages || 1; raw.push(...(j.results || []));
       if (p >= s.pages) break;
     }
