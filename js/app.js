@@ -1,5 +1,5 @@
 // StageFinder — version GitHub Pages + Firebase
-import { firebaseConfig } from "./firebase-config.js";
+import { firebaseConfig } from "./firebase-config.js?v=3";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
