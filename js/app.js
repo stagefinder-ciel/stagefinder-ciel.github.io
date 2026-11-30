@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=17";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=18";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -69,6 +69,7 @@ const ICONS = {
   edit: '<path d="M4 20h4l11-11-4-4L4 16z"/>',
   trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4v2a3 3 0 0 0 4 3M16 6h4v2a3 3 0 0 1-4 3M12 13v4M8 21h8M9 17h6"/>',
   book: '<path d="M4 5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2zM4 5v16"/>',
+  chat: '<path d="M4 5h16v11H8l-4 4z"/>',
 };
 const ic = (n) => `<i data-ic="${n}"><svg viewBox="0 0 24 24">${ICONS[n] || ""}</svg></i>`;
 function paintIcons(root = document) { $$("i[data-ic]", root).forEach((i) => { if (!i.firstChild) i.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[i.dataset.ic] || ""}</svg>`; }); }
@@ -369,12 +370,12 @@ function noBoard(el) {
 /* ================= Accueil personnalisable ================= */
 const WIDGETS = {
   countdown: { label: "Compte à rebours du stage", icon: "cal" },
-  progress: { label: "Progression", icon: "trophy" },
   goal: { label: "Objectif de la semaine", icon: "check" },
+  progress: { label: "Progression", icon: "trophy" },
   todo: { label: "À faire", icon: "list" },
   upcoming: { label: "Relances à venir", icon: "bell" },
-  suggest: { label: "Suggestions du répertoire", icon: "book" },
   tip: { label: "Conseil du jour", icon: "chat" },
+  suggest: { label: "Suggestions du répertoire", icon: "book" },
 };
 const DEFAULT_PREFS = { widgets: Object.keys(WIDGETS).map((id) => ({ id, on: true })), greeting: "", city: "", cityCoords: null, weeklyGoal: 5, theme: null };
 const TIPS = [
@@ -421,7 +422,7 @@ function rHome() {
     let label = "?", sub = "Ajoute les dates", pct = 0, info = "Ajoute les dates du stage dans les options du tableau (⋯).";
     if (b.stageDate) {
       const d = daysBetween(todayISO(), b.stageDate); const created = (b.createdAt || "").slice(0, 10) || todayISO();
-      if (d > 0) { const total = Math.max(1, daysBetween(created, b.stageDate)); pct = 1 - d / total; label = d; sub = d > 1 ? "jours" : "jour"; }
+      if (d > 0) { pct = Math.max(0.04, 1 - d / 180); label = d; sub = d > 1 ? "jours" : "jour"; }
       else if (!b.stageEnd || b.stageEnd >= todayISO()) { const tot = b.stageEnd ? Math.max(1, daysBetween(b.stageDate, b.stageEnd)) : 1; pct = b.stageEnd ? -d / tot : 1; label = "En"; sub = "stage"; }
       else { pct = 1; label = "Fini"; sub = "bravo"; }
       info = `Du ${fmtLong(b.stageDate)}${b.stageEnd ? " au " + fmtLong(b.stageEnd) : ""}`;

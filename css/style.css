@@ -216,7 +216,7 @@ h1.title{font-size:32px;font-weight:900;margin:0 0 6px;letter-spacing:-.02em;lin
 .home-hero::after{content:"";position:absolute;right:-80px;top:-80px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--accent) 35%,transparent),transparent 70%);pointer-events:none}
 .home-hero .kicker{text-transform:capitalize;letter-spacing:.08em}
 .hero-msg{margin:4px 0 0;font-size:16px;color:var(--text-soft)}
-.widgets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.widgets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;grid-auto-flow:row dense}
 .widgets>.w-todo,.widgets>.w-progress,.widgets>.w-suggest{grid-column:1/-1}
 .w-h{display:flex;align-items:center;gap:8px;font-weight:800;font-size:13px;letter-spacing:.02em;margin-bottom:14px;color:var(--text)}
 .w-h i[data-ic]{color:var(--accent-strong)}
