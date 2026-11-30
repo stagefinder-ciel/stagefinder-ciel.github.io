@@ -1,5 +1,5 @@
 // StageFinder — version GitHub Pages + Firebase
-import { firebaseConfig } from "./firebase-config.js?v=3";
+import { firebaseConfig } from "./firebase-config.js?v=4";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -151,6 +151,11 @@ $("#resetBtn").onclick = async () => {
   try { await FB.sendPasswordResetEmail(FB.auth, em); toast("E-mail de réinitialisation envoyé."); } catch { $("#loginError").textContent = "Envoi impossible pour cet e-mail."; }
 };
 $("#logoutBtn").onclick = () => FB.signOut(FB.auth);
+$("#meName").title = "Changer mon nom affiché";
+$("#meName").onclick = () => openModal("Mon nom affiché", "Enregistrer", `<label class="full">Nom visible par les autres<input id="me-name" value="${esc(S.me.name)}"></label>`, async () => {
+  const n = $("#me-name").value.trim(); if (!n) return false;
+  await FB.updateDoc(FB.doc(FB.db, "users", S.me.uid), { name: n }); S.me.name = n; $("#meName").textContent = n; toast("Nom modifié.");
+});
 
 /* ---------- Données ---------- */
 const col = (name) => FB.collection(FB.db, "users", S.owner, name);
@@ -455,7 +460,7 @@ function companyModal(c = null) {
       latitude: lat === "" ? null : +lat, longitude: lng === "" ? null : +lng, sourceNote: $("#m-src").value.trim(),
     };
     await saveCompany(data, c ? "update" : "create", c ? "Fiche modifiée" : "Fiche créée");
-    S.sel = data.id; toast(c ? "Fiche modifiée." : "Entreprise ajoutée.");
+    S.sel = data.id; toast(c ? "Fiche modifiée." : "Entreprise ajoutée."); setTimeout(render, 50);
   });
   $("#m-geo").onclick = async () => { const a = [$("#m-addr").value, $("#m-city").value].filter(Boolean).join(", "); if (!a) return toast("Écris une adresse ou une ville."); const g = await geocode(a); if (!g) return toast("Adresse introuvable."); $("#m-lat").value = g.lat.toFixed(5); $("#m-lng").value = g.lng.toFixed(5); toast("Position trouvée."); };
 }

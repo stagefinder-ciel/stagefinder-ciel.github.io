@@ -56,7 +56,7 @@ select option{background:var(--surface)}
 .sidebar button:not(.logo):hover{color:var(--text)}
 .sidebar .nav button.active{background:var(--accent-soft);border-color:#69edba55;color:var(--accent)}
 .nav-bottom{margin-top:auto;display:grid;gap:6px;justify-items:center}
-.me{font-size:11px;color:var(--text-soft);max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.me{cursor:pointer;font-size:11px;color:var(--text-soft);max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 main{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
 .topbar{display:flex;align-items:center;gap:10px;padding:12px 20px;border-bottom:1px solid var(--line)}
 .topbar select{width:auto;min-width:200px;font-weight:700}
