@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=26";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=27";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -1109,7 +1109,7 @@ function rMap() {
       <div class="map-panel card"><div class="w-h">${ic("map")}<span>${esc(b.name)}</span></div>
         <div class="legend">${STATUS.map(([k, l, c]) => `<span><i class="ldot" style="background:${c}"></i>${l}</span>`).join("")}</div>
         <p class="section-t" style="margin:10px 0 4px">Répertoire</p>
-        ${Object.entries(KIND).map(([k, [l, c]]) => `<label class="check-line small"><input type="checkbox" class="mp-kind" value="${k}" ${S.mapKinds.has(k) ? "checked" : ""}><i class="ldot" style="background:${c}"></i>${l} (<span data-kc="${k}">0</span>)</label>`).join("")}
+        ${Object.entries(KIND).map(([k, [l, c]]) => `<label class="check-line small"><input type="checkbox" class="mp-kind" value="${k}" ${S.mapKinds.has(k) ? "checked" : ""}><i class="ldot" style="background:${c}"></i><span>${l} (<b data-kc="${k}">0</b>)</span></label>`).join("")}
         <label class="small">Domaine<select id="mp-dom"><option value="all">Tous</option>${DIR_DOMAINS.map((d) => `<option ${S.mapDom === d ? "selected" : ""}>${d}</option>`).join("")}</select></label>
         <p class="small faint" id="mp-count"></p></div>
       <div id="mapCard" class="card map-card hidden"></div></div></div>`;
