@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=27";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=28";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -867,7 +867,7 @@ function parseExcel(text) {
   if (!out.length) throw new Error("Colonne « Nom de l'entreprise » introuvable.");
   return out;
 }
-window.__sfParse = { parseExcel, parseEcoleDirecte, parseSkills, scanSirene: (...a) => scanSirene(...a), importDirectory: (x) => importDirectory(x) };
+window.__sfParse = { parseExcel, parseEcoleDirecte, parseSkills, scanSirene: (...a) => scanSirene(...a), importDirectory: (x) => importDirectory(x), saveCompany: (...a) => saveCompany(...a) };
 function mergeInto(base, x) {
   const m = { ...base };
   ["name", "siret", "address", "cp", "city", "phone", "email", "website", "naf", "nafLabel", "sector", "staff"].forEach((k) => { if (!m[k] && x[k]) m[k] = x[k]; });
