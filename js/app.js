@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=19";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=20";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -334,7 +334,8 @@ $("#boardMenuBtn").onclick = (e) => {
   if (b) items.push(["download", "Exporter en Excel", exportExcel]);
   if (b && canEdit()) items.push(["trash", "Supprimer le tableau", async () => {
     if (!confirm(`Supprimer le tableau « ${b.name} » ?`)) return;
-    await saveBoard({ ...b, deletedAt: nowISO(), deletedBy: S.me.name }, "Tableau supprimé"); S.board = null; toast("Tableau supprimé.");
+    await saveBoard({ ...b, deletedAt: nowISO(), deletedBy: S.me.name }, "Tableau supprimé"); S.board = null;
+    const live = S.boards.filter((x) => !x.deletedAt && x.id !== b.id); S.board = live.length ? live[live.length - 1].id : null; renderBoards(); render(); toast("Tableau supprimé.");
   }]);
   openMenu(e.currentTarget, items);
 };
@@ -357,7 +358,7 @@ function boardModal(b = null) {
     const name = $("#nb-name").value.trim(); if (!name) { toast("Donne un nom au tableau."); return false; }
     const nb = { ...(b || { id: uid(), ownerId: S.owner, createdAt: nowISO(), deletedAt: "", deletedBy: "" }), name, stageDate: $("#nb-date").value, stageEnd: $("#nb-end").value, reminderDays: +$("#nb-rem").value || 7 };
     await saveBoard(nb, b ? "Tableau modifié" : "Tableau créé");
-    S.board = nb.id; localStorage.setItem("sf-board-" + S.owner, nb.id); toast(b ? "Tableau modifié." : "Tableau créé.");
+    S.board = nb.id; localStorage.setItem("sf-board-" + S.owner, nb.id); renderBoards(); render(); toast(b ? "Tableau modifié." : "Tableau créé.");
   });
 }
 function noBoard(el) {
