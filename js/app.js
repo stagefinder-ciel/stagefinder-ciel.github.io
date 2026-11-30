@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=14";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=15";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -682,8 +682,8 @@ function parseExcelRows(rows, sheetName = "") {
 }
 function parseExcel(text) {
   if (/^UEsDB/.test(text)) {
-    const wb = XLSX.read(text.replace(/\s/g, ""), { type: "base64" });
-    return wb.SheetNames.flatMap((n) => parseExcelRows(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: "", raw: false }), n));
+    const wb = XLSX.read(text.replace(/\s/g, ""), { type: "base64", cellStyles: false, cellFormula: false, sheetStubs: false });
+    return wb.SheetNames.flatMap((n) => { const ws = wb.Sheets[n]; if (!ws["!ref"]) return []; const r = XLSX.utils.decode_range(ws["!ref"]); r.e.r = Math.min(r.e.r, 400); r.e.c = Math.min(r.e.c, 40); return parseExcelRows(XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: false, range: r }), n); });
   }
   const wb = XLSX.read(text, { type: "string", raw: true, FS: "\t" });
   const out = parseExcelRows(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: false }));
