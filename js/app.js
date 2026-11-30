@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=22";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=23";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -172,6 +172,8 @@ async function boot() {
   FB.auth.languageCode = "fr";
   FB.onAuthStateChanged(FB.auth, onUser);
 }
+// Tableau créé automatiquement pour chaque nouveau compte élève.
+const STARTER_BOARD = { name: "PFMP CIEL", stageDate: "2027-03-22", stageEnd: "2027-04-16", reminderDays: 7, country: "France" };
 async function onUser(u) {
   S.unsub.forEach((f) => f()); S.unsub = [];
   if (!u) { $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); return; }
@@ -192,6 +194,13 @@ async function onUser(u) {
   const us = await FB.getDoc(uref).catch(() => null);
   if (!us || !us.exists()) await FB.setDoc(uref, { name: data.name, email, createdAt: nowISO() });
   const up = us && us.exists() ? us.data().prefs || {} : {};
+  if (S.role !== "prof" && !(us && us.exists() && us.data().starterBoard)) {
+    try {
+      const ws = await FB.getDocs(FB.collection(FB.db, "users", u.uid, "workspaces"));
+      if (ws.empty) { const id = uid(); await FB.setDoc(FB.doc(FB.db, "users", u.uid, "workspaces", id), { ...STARTER_BOARD, id, ownerId: u.uid, createdAt: nowISO(), updatedAt: nowISO(), deletedAt: "", deletedBy: "", kind: "manual" }); }
+      await FB.setDoc(uref, { starterBoard: true }, { merge: true });
+    } catch {}
+  }
   S.prefs = { ...DEFAULT_PREFS, ...up };
   if (up.theme != null && +up.theme !== +(localStorage.getItem("sf-theme") || 0)) applyTheme(+up.theme, true);
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
@@ -352,7 +361,7 @@ function openMenu(anchor, items, up = false) {
 function boardModal(b = null) {
   const x = b || { name: "", stageDate: "", stageEnd: "", reminderDays: 7 };
   openModal(b ? "Modifier le tableau" : "Nouveau tableau", b ? "Enregistrer" : "Créer le tableau", `
-    <label class="full">Nom du tableau<input id="nb-name" value="${esc(x.name)}" placeholder="Ex. PFMP réseau 2027"></label>
+    <label class="full">Nom du tableau<input id="nb-name" value="${esc(x.name)}" placeholder="Ex. PFMP CIEL"></label>
     <label>Début du stage<input type="date" id="nb-date" value="${esc(x.stageDate || "")}"></label>
     <label>Fin du stage<input type="date" id="nb-end" value="${esc(x.stageEnd || "")}"></label>
     <label>Relance après (jours)<input type="number" id="nb-rem" value="${x.reminderDays || 7}" min="1"></label>`, async () => {
@@ -1098,12 +1107,19 @@ function rFollow() {
 }
 
 /* ================= Élèves (admin + profs) ================= */
-async function loadPeople() { const s = await FB.getDocs(FB.collection(FB.db, "roles")); S.people = s.docs.map((d) => ({ uid: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name, "fr")); }
+async function loadPeople() {
+  if (S.role === "prof") {
+    const ids = S.me.students || [];
+    const ds = await Promise.all(ids.map((id) => FB.getDoc(FB.doc(FB.db, "roles", id)).catch(() => null)));
+    S.people = ds.filter((d) => d && d.exists()).map((d) => ({ uid: d.id, ...d.data() }));
+  } else { const s = await FB.getDocs(FB.collection(FB.db, "roles")); S.people = s.docs.map((d) => ({ uid: d.id, ...d.data() })); }
+  S.people.sort((a, b) => a.name.localeCompare(b.name, "fr"));
+}
 async function rStudents() {
   const el = $("#view");
   el.innerHTML = `<div class="page"><p class="kicker">Suivi de classe</p><h1 class="title">Élèves</h1><p class="soft">Où en est chaque élève dans sa recherche de stage. Clique sur « Voir » pour ouvrir son suivi.</p><div class="card tbl" id="st-tbl" style="margin-top:16px"><p class="soft" style="padding:16px">Chargement…</p></div></div>`;
   await loadPeople();
-  const studs = S.people.filter((p) => p.role === "eleve" || (p.role === "admin" && isAdmin()));
+  const studs = S.role === "prof" ? S.people.filter((p) => (S.me.students || []).includes(p.uid)) : S.people.filter((p) => p.role === "eleve" || p.role === "admin");
   const rows = await Promise.all(studs.map(async (p) => {
     try {
       const [bs, cs] = await Promise.all([FB.getDocs(col("workspaces", p.uid)), FB.getDocs(col("companies", p.uid))]);
@@ -1116,7 +1132,7 @@ async function rStudents() {
   $("#st-tbl").innerHTML = `<table><thead><tr><th>Élève</th><th>Classe</th><th>Tableau</th><th>Entreprises</th><th>Contactées</th><th>À relancer</th><th>Résultat</th><th>Activité</th><th></th></tr></thead><tbody>
     ${rows.map((r) => `<tr class="${r.p.active ? "" : "off"}"><td><b>${esc(r.p.name)}</b>${r.p.active ? "" : ` <span class="chip">désactivé</span>`}</td><td>${esc(r.p.classe || "—")}</td><td>${esc(r.board)}</td><td>${r.n}</td><td>${r.contacted}</td><td>${r.late ? `<span class="chip warn">${r.late}</span>` : "0"}</td>
       <td>${r.found ? `<span class="pill" style="--sc:var(--green)">Stage : ${esc(r.found.name)}</span>` : r.pos ? `<span class="pill" style="--sc:var(--green)">${r.pos} réponse(s) positive(s)</span>` : `<span class="soft">En recherche</span>`}</td>
-      <td class="small soft">${r.last ? fmtDT(r.last) : "—"}</td><td><button class="btn small" data-see="${r.p.uid}">${ic("eye")}Voir</button></td></tr>`).join("") || `<tr><td colspan="9" class="empty">Aucun élève pour le moment.${isAdmin() ? " Crée des comptes dans « Comptes »." : ""}</td></tr>`}</tbody></table>`;
+      <td class="small soft">${r.last ? fmtDT(r.last) : "—"}</td><td><button class="btn small" data-see="${r.p.uid}">${ic("eye")}Voir</button></td></tr>`).join("") || `<tr><td colspan="9" class="empty">${isAdmin() ? "Aucun élève pour le moment. Crée des comptes dans « Comptes »." : "Aucun élève ne t'est attribué pour le moment."}</td></tr>`}</tbody></table>`;
   labelTables(el);
   $$("[data-see]", el).forEach((b) => (b.onclick = () => { const p = S.people.find((x) => x.uid === b.dataset.see); setOwner(p.uid, p.name); go("home"); }));
   paintIcons(el);
@@ -1141,12 +1157,23 @@ async function drawAccounts() {
     ${S.people.map((p) => `<tr class="${p.active ? "" : "off"}"><td><b>${esc(p.name)}</b></td><td class="small">${esc(p.email)}</td>
       <td>${p.role === "admin" ? "Admin" : `<select data-role="${p.uid}"><option value="eleve" ${p.role === "eleve" ? "selected" : ""}>Élève</option><option value="prof" ${p.role === "prof" ? "selected" : ""}>Professeur</option></select>`}</td>
       <td>${esc(p.classe || "—")}</td><td>${p.active ? `<span class="pill" style="--sc:var(--green)">Actif</span>` : `<span class="pill" style="--sc:var(--red)">Désactivé</span>`}</td>
-      <td>${p.role === "admin" ? "" : `<div class="row-btns"><button class="btn small" data-pw="${esc(p.email)}" title="Renvoyer l'e-mail de mot de passe">${ic("key")}Mot de passe</button><button class="btn small ${p.active ? "danger" : ""}" data-tog="${p.uid}">${p.active ? "Désactiver" : "Réactiver"}</button></div>`}</td></tr>`).join("")}</tbody></table>`;
+      <td>${p.role === "admin" ? "" : `<div class="row-btns">${p.role === "prof" ? `<button class="btn small" data-studs="${p.uid}" title="Choisir les élèves que ce prof peut voir">${ic("users")}Élèves suivis (${(p.students || []).length})</button>` : ""}<button class="btn small" data-pw="${esc(p.email)}" title="Renvoyer l'e-mail de mot de passe">${ic("key")}Mot de passe</button><button class="btn small ${p.active ? "danger" : ""}" data-tog="${p.uid}">${p.active ? "Désactiver" : "Réactiver"}</button></div>`}</td></tr>`).join("")}</tbody></table>`;
   labelTables($("#acc-tbl"));
   $$("[data-role]").forEach((s) => (s.onchange = async () => { await FB.updateDoc(FB.doc(FB.db, "roles", s.dataset.role), { role: s.value }); logAdmin(S.people.find((p) => p.uid === s.dataset.role).name, "Rôle : " + ROLES[s.value]); toast("Rôle modifié."); }));
   $$("[data-tog]").forEach((b) => (b.onclick = async () => { const p = S.people.find((x) => x.uid === b.dataset.tog); await FB.updateDoc(FB.doc(FB.db, "roles", p.uid), { active: !p.active }); logAdmin(p.name, p.active ? "Compte désactivé" : "Compte réactivé"); drawAccounts(); }));
   $$("[data-pw]").forEach((b) => (b.onclick = async () => { await FB.sendPasswordResetEmail(FB.auth, b.dataset.pw); toast("E-mail de mot de passe renvoyé."); }));
+  $$("[data-studs]").forEach((b) => (b.onclick = () => profStudentsModal(S.people.find((x) => x.uid === b.dataset.studs))));
   paintIcons($("#acc-tbl"));
+}
+function profStudentsModal(p) {
+  const cur = new Set(p.students || []);
+  const list = S.people.filter((x) => x.role !== "prof");
+  openModal("Élèves suivis par " + p.name, "Enregistrer", `<p class="soft full">Ce prof voit seulement les comptes cochés (lecture + commentaires).</p>
+    <div class="full" style="display:grid;gap:8px">${list.map((x) => `<label style="display:flex;gap:10px;align-items:center;flex-direction:row"><input type="checkbox" data-st="${x.uid}" ${cur.has(x.uid) ? "checked" : ""} style="width:auto">${esc(x.name)} <span class="soft small">${x.role === "admin" ? "(toi)" : esc(x.classe || "")}</span></label>`).join("")}</div>`, async () => {
+    const students = $$("[data-st]").filter((c) => c.checked).map((c) => c.dataset.st);
+    await FB.updateDoc(FB.doc(FB.db, "roles", p.uid), { students });
+    logAdmin(p.name, `Élèves suivis : ${students.length}`); toast("Accès du prof mis à jour."); drawAccounts();
+  });
 }
 async function createAccount() {
   const name = $("#a-name").value.trim(), email = $("#a-mail").value.trim().toLowerCase(), role = $("#a-role").value, classe = $("#a-cls").value.trim();
@@ -1158,7 +1185,7 @@ async function createAccount() {
     const chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     const pw = Array.from(crypto.getRandomValues(new Uint8Array(20)), (x) => chars[x % chars.length]).join("") + "!7";
     const cred = await FB.createUserWithEmailAndPassword(sa, email, pw);
-    await FB.setDoc(FB.doc(FB.db, "roles", cred.user.uid), { email, name, role, classe, active: true, createdAt: nowISO(), createdBy: S.me.name });
+    await FB.setDoc(FB.doc(FB.db, "roles", cred.user.uid), { email, name, role, classe, active: true, createdAt: nowISO(), createdBy: S.me.name, ...(role === "prof" ? { students: [S.me.uid] } : {}) });
     await FB.signOut(sa);
     await FB.sendPasswordResetEmail(FB.auth, email);
     logAdmin(name, `Compte ${ROLES[role].toLowerCase()} créé`);

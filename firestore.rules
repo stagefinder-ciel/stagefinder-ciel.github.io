@@ -12,11 +12,14 @@ service cloud.firestore {
     }
     function isProf() { return isActive() && roleDoc().role == "prof"; }
     function isStaff() { return isAdmin() || isProf(); }
+    // Un prof ne voit que les élèves que l'admin lui a attribués (liste "students" de son rôle).
+    function isProfOf(uid) { return isProf() && uid in roleDoc().get("students", []); }
+    function canSee(uid) { return isSelf(uid) || isAdmin() || isProfOf(uid); }
     function isSelf(uid) { return isActive() && request.auth.uid == uid; }
 
     // Comptes et rôles : seul l'admin les crée et les modifie.
     match /roles/{uid} {
-      allow read: if (signedIn() && request.auth.uid == uid) || isStaff();
+      allow read: if (signedIn() && request.auth.uid == uid) || isAdmin() || isProfOf(uid);
       allow write: if isAdmin();
     }
 
@@ -28,22 +31,22 @@ service cloud.firestore {
 
     // Suivi d'un élève.
     match /users/{uid} {
-      allow read: if isSelf(uid) || isStaff();
+      allow read: if canSee(uid);
       allow write: if isSelf(uid) || isAdmin();
 
       // Historique : écrit par tout le monde, lu par l'admin seulement.
       match /history/{id} {
         allow read: if isAdmin();
-        allow create: if isSelf(uid) || isStaff();
+        allow create: if canSee(uid);
       }
       // Commentaires : l'élève et les profs peuvent écrire.
       match /comments/{id} {
-        allow read, create: if isSelf(uid) || isStaff();
+        allow read, create: if canSee(uid);
         allow update, delete: if isAdmin() || (signedIn() && resource.data.authorUid == request.auth.uid);
       }
       // Tableaux et fiches entreprises.
       match /{coll}/{id} {
-        allow read: if (isSelf(uid) || isStaff()) && coll != "history";
+        allow read: if canSee(uid) && coll != "history";
         allow write: if (isSelf(uid) || isAdmin()) && coll != "history" && coll != "comments";
       }
     }
