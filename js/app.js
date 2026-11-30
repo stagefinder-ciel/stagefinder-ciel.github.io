@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=10";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=11";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -84,23 +84,36 @@ const TERMS = [
   ["Audiovisuel", ["caméras", "sonorisation", "éclairage", "streaming"]],
 ];
 
+// Thèmes complets : couleurs de fond, surfaces, textes, accent et dégradés.
 const THEMES = [
-  { name: "Menthe", accent: "#69edba", strong: "#35c991", soft: "#153b30", text: "#052319" },
-  { name: "Océan", accent: "#70b7ff", strong: "#4c97e8", soft: "#142c45", text: "#04182e" },
-  { name: "Lavande", accent: "#b2a4ff", strong: "#8d7cf5", soft: "#27224a", text: "#140f33" },
-  { name: "Corail", accent: "#ff8a8a", strong: "#ef6464", soft: "#3e1c22", text: "#2e0a0d" },
-  { name: "Soleil", accent: "#ffc765", strong: "#f0a93a", soft: "#3b2e14", text: "#2a1c02" },
+  { name: "Menthe", dark: true, bg: "#07100f", bgSoft: "#0a1513", surface: "#0e1c19", surface2: "#132521", surface3: "#19302a", field: "#0a1715", text: "#f3faf7", textSoft: "#adc0b9", textFaint: "#71877f", line: "#223b35", lineStrong: "#315248", accent: "#69edba", accentStrong: "#35c991", accentSoft: "#153b30", accentText: "#052319",
+    grad: "radial-gradient(1200px 600px at 85% -10%, #1d5c4733, transparent 60%), radial-gradient(900px 500px at -10% 110%, #154a6b26, transparent 60%), #07100f", card: "linear-gradient(160deg, #10221e, #0c1916)", hero: "linear-gradient(135deg, #1a4d3d, #0e1c19 70%)" },
+  { name: "Océan", dark: true, bg: "#060d18", bgSoft: "#09121f", surface: "#0d1a2b", surface2: "#122338", surface3: "#182d47", field: "#081221", text: "#eef5ff", textSoft: "#a6b8d0", textFaint: "#6a7f9b", line: "#1e3350", lineStrong: "#2b4669", accent: "#5fc4ff", accentStrong: "#2fa3ea", accentSoft: "#11314d", accentText: "#03182b",
+    grad: "radial-gradient(1200px 700px at 90% -20%, #1e6fa844, transparent 60%), radial-gradient(900px 600px at -20% 120%, #14b8a633, transparent 60%), #060d18", card: "linear-gradient(160deg, #102238, #0b1626)", hero: "linear-gradient(135deg, #15507a, #0d1a2b 70%)" },
+  { name: "Nuit violette", dark: true, bg: "#0c0818", bgSoft: "#110c20", surface: "#171129", surface2: "#1f1736", surface3: "#291f45", field: "#0f0a1d", text: "#f4f0ff", textSoft: "#bcb2d8", textFaint: "#7f75a0", line: "#2e2450", lineStrong: "#41356d", accent: "#b69cff", accentStrong: "#9373fb", accentSoft: "#2b2152", accentText: "#150c33",
+    grad: "radial-gradient(1100px 650px at 80% -15%, #7c3aed40, transparent 60%), radial-gradient(900px 600px at -10% 110%, #db277733, transparent 60%), #0c0818", card: "linear-gradient(160deg, #1d1533, #140f24)", hero: "linear-gradient(135deg, #4c2a8c, #171129 70%)" },
+  { name: "Coucher de soleil", dark: true, bg: "#140a0b", bgSoft: "#1a0e0f", surface: "#221315", surface2: "#2c191b", surface3: "#382123", field: "#190d0e", text: "#fff3ef", textSoft: "#d6b6ad", textFaint: "#9a7b74", line: "#43282a", lineStrong: "#5c3739", accent: "#ff9a6b", accentStrong: "#f47a45", accentSoft: "#4a2418", accentText: "#2a0e04",
+    grad: "radial-gradient(1100px 650px at 85% -15%, #f9731640, transparent 60%), radial-gradient(900px 600px at -10% 115%, #e11d4840, transparent 60%), #140a0b", card: "linear-gradient(160deg, #2a1719, #1c0f11)", hero: "linear-gradient(135deg, #7a2f1d, #221315 70%)" },
+  { name: "Graphite", dark: true, bg: "#0b0c0e", bgSoft: "#0f1013", surface: "#15171b", surface2: "#1c1f24", surface3: "#25292f", field: "#101215", text: "#f2f4f7", textSoft: "#b1b6bf", textFaint: "#757b85", line: "#2a2e35", lineStrong: "#3a3f48", accent: "#e8eaee", accentStrong: "#c5c9d1", accentSoft: "#2a2e35", accentText: "#0b0c0e",
+    grad: "radial-gradient(1100px 650px at 85% -15%, #ffffff12, transparent 60%), #0b0c0e", card: "linear-gradient(160deg, #1a1d22, #131519)", hero: "linear-gradient(135deg, #33373f, #15171b 70%)" },
+  { name: "Clair", dark: false, bg: "#f4f7f6", bgSoft: "#eef3f1", surface: "#ffffff", surface2: "#f1f5f3", surface3: "#e5ece9", field: "#ffffff", text: "#0f1f1b", textSoft: "#4a5e58", textFaint: "#7d8f89", line: "#dbe5e1", lineStrong: "#c3d2cc", accent: "#10a974", accentStrong: "#0b8a5e", accentSoft: "#d9f4ea", accentText: "#ffffff",
+    grad: "radial-gradient(1100px 650px at 85% -15%, #10a97422, transparent 60%), radial-gradient(900px 600px at -10% 115%, #3b82f61c, transparent 60%), #f4f7f6", card: "linear-gradient(160deg, #ffffff, #f8fbfa)", hero: "linear-gradient(135deg, #c9f0e1, #ffffff 70%)" },
 ];
 function applyTheme(i) {
   const t = THEMES[i] || THEMES[0]; const r = document.documentElement.style;
-  r.setProperty("--accent", t.accent); r.setProperty("--accent-strong", t.strong); r.setProperty("--accent-soft", t.soft); r.setProperty("--accent-text", t.text);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#07100f");
+  const map = { bg: "--bg", bgSoft: "--bg-soft", surface: "--surface", surface2: "--surface-2", surface3: "--surface-3", field: "--field", text: "--text", textSoft: "--text-soft", textFaint: "--text-faint", line: "--line", lineStrong: "--line-strong", accent: "--accent", accentStrong: "--accent-strong", accentSoft: "--accent-soft", accentText: "--accent-text", grad: "--grad", card: "--card", hero: "--hero" };
+  Object.entries(map).forEach(([k, v]) => r.setProperty(v, t[k]));
+  r.setProperty("--overlay", t.dark ? "#000000b3" : "#0f1f1b66");
+  r.setProperty("--shadow", t.dark ? "0 24px 70px #00000052" : "0 18px 50px #0f1f1b1f");
+  r.colorScheme = t.dark ? "dark" : "light";
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t.bg);
   try { localStorage.setItem("sf-theme", i); } catch {}
   document.querySelectorAll(".themes").forEach(drawThemes);
+  if (S && S.map) render();
 }
 function drawThemes(box) {
   const cur = +(localStorage.getItem("sf-theme") || 0);
-  box.innerHTML = THEMES.map((x, j) => `<button type="button" title="Thème ${x.name}" aria-label="Thème ${x.name}" style="--dot:${x.accent}" class="${cur === j ? "on" : ""}" data-th="${j}"></button>`).join("");
+  box.innerHTML = THEMES.map((x, j) => `<button type="button" title="Thème ${x.name}" aria-label="Thème ${x.name}" style="--dot:linear-gradient(135deg, ${x.surface3} 0 45%, ${x.accent} 55%)" class="${cur === j ? "on" : ""}" data-th="${j}"><span>${x.name}</span></button>`).join("");
   box.querySelectorAll("[data-th]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); applyTheme(+b.dataset.th); }));
 }
 function labelTables(root) {
@@ -692,7 +705,7 @@ function rMap() {
     if (list.length) S.map.fitBounds(L.latLngBounds(list.map((c) => [+c.latitude, +c.longitude])).pad(0.25), { maxZoom: 12 });
   }
   S.layer.clearLayers();
-  list.forEach((c) => L.circleMarker([+c.latitude, +c.longitude], { radius: 9, color: "#07100f", weight: 2, fillColor: ST[stKey(c)].color, fillOpacity: 0.95 }).addTo(S.layer).bindTooltip(c.name).on("click", () => {
+  list.forEach((c) => L.circleMarker([+c.latitude, +c.longitude], { radius: 9, color: getComputedStyle(document.documentElement).getPropertyValue("--bg").trim() || "#07100f", weight: 2, fillColor: ST[stKey(c)].color, fillOpacity: 0.95 }).addTo(S.layer).bindTooltip(c.name).on("click", () => {
     const box = $("#mapCard"); box.classList.remove("hidden"); box.innerHTML = companyCard(c, true); bindCard(box, c, () => box.classList.add("hidden"));
   }));
   setTimeout(() => S.map && S.map.invalidateSize(), 60);
