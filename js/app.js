@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=13";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=14";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -638,7 +638,7 @@ function mailOf(s) { const m = String(s || "").match(/[\w.+-]+@[\w-]+(?:\.[\w-]+
 
 function parseEcoleDirecte(items) {
   return items.map((e) => ({
-    source: "ed", name: title(e.libelle || ""), siret: String(e.siret || "").replace(/\D/g, ""), address: title([e.adresse1, e.adresse2, e.adresse3].filter(Boolean).join(" ")),
+    source: "ed", name: e.libelle && e.libelle === e.libelle.toUpperCase() ? title(e.libelle) : e.libelle || "", siret: String(e.siret || "").replace(/\D/g, ""), address: title([e.adresse1, e.adresse2, e.adresse3].filter(Boolean).join(" ")),
     cp: String(e.cp || ""), city: title(e.ville || ""), phone: phoneOf(e.telephone) || (e.telephone || ""), email: mailOf(e.email), naf: e.nafCode || "", nafLabel: e.nafLibelle || "", sector: e.secteurActivite || "",
     domains: domainsFromNaf(e.nafCode, [e.nafLibelle, e.secteurActivite, e.libelle].join(" ")),
     tutors: (e.intervenantEntreprise || []).map((t) => ({ name: title([t.prenom, t.nom].filter(Boolean).join(" ")), role: t["fonction,"] || t.fonction || "", phone: phoneOf(t.tel) || (t.tel || ""), email: mailOf(t.mail) })).filter((t) => t.name || t.email || t.phone),
@@ -648,34 +648,49 @@ function parseEcoleDirecte(items) {
 function parseSkills(items) {
   const cat = { "Informatique": "Informatique", "Réseaux & télécoms": "Réseaux", "Électronique": "Électronique", "Audiovisuel": "Audiovisuel", "Électrotechnique": "Électrotechnique", "Énergie": "Électrotechnique", "Industrie": "Industrie", "Tertiaire": "Autre" };
   return items.map((c) => ({
-    source: "skills", name: c.name || "", siret: "", address: c.address || "", cp: c.zip_code || "", city: title(c.city || ""), phone: phoneOf(c.phone) || c.phone || "", email: "",
+    source: "skills", name: c.name && c.name === c.name.toUpperCase() ? title(c.name) : c.name || "", siret: "", address: c.address || "", cp: c.zip_code || "", city: title(c.city || ""), phone: phoneOf(c.phone) || c.phone || "", email: "",
     lat: c.lat ?? null, lng: c.lng ?? null, sector: (c.specialty_labels || []).join(", "), domains: [cat[c.specialty_category] || (c.is_audiovisuel ? "Audiovisuel" : "Autre")],
     tutors: (c.tutors || []).map((t) => ({ name: t.name || [t.first_name, t.last_name].filter(Boolean).join(" "), role: t.function || "", phone: phoneOf(t.phone) || t.phone || "", email: mailOf(t.email) })),
     history: c.history_count ? [{ who: "", classe: "", label: `${c.history_count} stage(s) enregistré(s) sur SkillsCIEL`, source: "skills" }] : [],
     rating: c.rating_summary || null,
   }));
 }
-function parseExcel(text) {
-  const wb = XLSX.read(text, { type: "string", raw: true, FS: "\t" });
-  const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: false });
-  const hi = rows.findIndex((r) => r.some((c) => /nom de l.?entreprise/i.test(c)));
-  if (hi < 0) throw new Error("Colonne « Nom de l'entreprise » introuvable dans le texte collé.");
-  const period = (rows.slice(0, hi).flat().find((c) => /pfmp/i.test(c)) || "").replace(/^.*?(PFMP\s*\S+).*?(du .*?\d{4}).*$/i, "$1 · $2").trim();
+function parseExcelRows(rows, sheetName = "") {
+  const hi = rows.findIndex((r) => r.some((c) => /nom de l.?entreprise/i.test(String(c))));
+  if (hi < 0) return [];
+  const top = rows.slice(0, hi).flat().map(String).find((c) => /pfmp/i.test(c)) || sheetName;
+  const pm = top.match(/PFMP\s*[A-Z0-9]+/i); const dm = top.match(/du\s+\d.*?\d{4}/i);
+  const period = [pm ? pm[0].toUpperCase().replace(/\s+/, " ") : sheetName, dm ? dm[0] : ""].filter(Boolean).join(" · ");
   const H = rows[hi].map((c) => norm(c));
   const col = (re, not) => H.findIndex((h) => re.test(h) && (!not || !not.test(h)));
-  const iNom = H.findIndex((h) => h === "nom"), iPre = col(/prenom/), iEnt = col(/nom de l.?entreprise/), iAdr = col(/adresse|lieu/), iTut = col(/tuteur|responsable|maitre/), iTel = col(/tel|contact|mail|coordonnee/, /entreprises contactees/);
+  const iNom = H.findIndex((h) => h === "nom"), iPre = col(/prenom/), iEnt = col(/nom de l.?entreprise/);
+  const after = (re) => { const i = H.findIndex((h, k) => k > iEnt && re.test(h)); return i; };
+  const iAdr = after(/adresse|lieu|ville/), iTut = after(/tuteur|responsable|maitre|nom du contact|referent entreprise/), iCon = after(/tel|contact|mail|coordonnee/);
   const out = [];
   rows.slice(hi + 1).forEach((r) => {
-    const name = String(r[iEnt] || "").trim(); if (!name || name.length < 2) return;
-    const tail = r.slice(iEnt + 1).join(" | "); const adr = iAdr >= 0 ? String(r[iAdr] || "") : "";
+    const name = String(r[iEnt] || "").replace(/\s+/g, " ").trim(); if (!name || name.length < 2 || /^(x|-|\/|aucun|néant|neant)$/i.test(name)) return;
+    const rest = r.slice(iEnt + 1).map(String); const adr = String(iAdr >= 0 ? r[iAdr] : rest[0] || "").replace(/\s+/g, " ").trim();
     const cpm = adr.match(/\b(\d{5})\b\s*[—–-]?\s*([A-Za-zÀ-ÿ' -]{2,})?/);
     const who = [r[iPre], iNom >= 0 ? r[iNom] : ""].map((x) => String(x || "").trim()).filter(Boolean).join(" ");
-    out.push({ source: "excel", name, siret: "", address: adr.replace(/\s*[—–-]\s*[A-Za-zÀ-ÿ' -]+$/, "").trim(), cp: cpm ? cpm[1] : "", city: cpm && cpm[2] ? title(cpm[2].trim()) : "", phone: "", email: "",
-      domains: domainsFromNaf("", name), tutors: iTut >= 0 && String(r[iTut] || "").trim() ? [{ name: String(r[iTut]).trim(), role: "Tuteur", phone: phoneOf(iTel >= 0 ? r[iTel] : tail), email: mailOf(iTel >= 0 ? r[iTel] : tail) }] : [],
-      history: who ? [{ who: title(who), classe: "CIEL", label: period || "PFMP", source: "excel" }] : [] });
+    const tutName = String(iTut >= 0 ? r[iTut] : "").replace(/\s+/g, " ").trim();
+    const conTxt = iCon >= 0 ? String(r[iCon]) : rest.join(" ");
+    out.push({ source: "excel", name, siret: "", address: adr.replace(/\s*[—–-]?\s*\d{5}.*$/, "").trim() || adr, cp: cpm ? cpm[1] : "", city: cpm && cpm[2] ? title(cpm[2].trim()) : "", phone: "", email: "",
+      domains: domainsFromNaf("", name), tutors: tutName || mailOf(conTxt) || phoneOf(conTxt) ? [{ name: tutName, role: "Tuteur", phone: phoneOf(conTxt), email: mailOf(conTxt) }] : [],
+      history: who ? [{ who: title(who), classe: "CIEL promo 2028", label: period, source: "excel" }] : [] });
   });
   return out;
 }
+function parseExcel(text) {
+  if (/^UEsDB/.test(text)) {
+    const wb = XLSX.read(text.replace(/\s/g, ""), { type: "base64" });
+    return wb.SheetNames.flatMap((n) => parseExcelRows(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: "", raw: false }), n));
+  }
+  const wb = XLSX.read(text, { type: "string", raw: true, FS: "\t" });
+  const out = parseExcelRows(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: false }));
+  if (!out.length) throw new Error("Colonne « Nom de l'entreprise » introuvable.");
+  return out;
+}
+window.__sfParse = { parseExcel, parseEcoleDirecte, parseSkills };
 function mergeInto(base, x) {
   const m = { ...base };
   ["name", "siret", "address", "cp", "city", "phone", "email", "website", "naf", "nafLabel", "sector"].forEach((k) => { if (!m[k] && x[k]) m[k] = x[k]; });
@@ -809,13 +824,14 @@ async function addFromDir(d, btn) {
 }
 function importModal() {
   openModal("Importer dans le répertoire", "Importer", `
-    <label class="full">Source<select id="im-src"><option value="auto">Détection automatique</option><option value="ed">École Directe (JSON)</option><option value="skills">SkillsCIEL (JSON)</option><option value="excel">Excel copié (cellules)</option></select></label>
+    <label class="full">Source<select id="im-src"><option value="auto">Détection automatique</option><option value="ed">École Directe (JSON)</option><option value="skills">SkillsCIEL (JSON)</option><option value="excel">Excel (fichier encodé ou cellules copiées)</option></select></label>
     <label class="full">Colle les données ici<textarea id="im-txt" style="min-height:220px" placeholder="Colle ici (Ctrl+V)"></textarea></label>
     <p class="full small faint" id="im-info">Les fiches sont fusionnées : une même entreprise n'est jamais en double. Les contacts et l'historique s'ajoutent.</p>`, async () => {
     const txt = $("#im-txt").value.trim(); if (!txt) { toast("Rien à importer."); return false; }
     let src = $("#im-src").value, items = [];
     try {
       if (src === "auto") src = txt.startsWith("{") || txt.startsWith("[") ? (JSON.parse(txt).source || "ed") : "excel";
+      if (/^UEsDB/.test(txt)) src = "excel";
       if (src === "excel") items = parseExcel(txt);
       else { const j = JSON.parse(txt); const arr = Array.isArray(j) ? j : j.items || j.data || j.companies || []; items = src === "skills" || j.source === "skills" ? parseSkills(arr) : parseEcoleDirecte(arr); }
     } catch (e) { toast("Lecture impossible : " + e.message, 4500); return false; }
