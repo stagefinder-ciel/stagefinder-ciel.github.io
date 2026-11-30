@@ -2,33 +2,44 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
-    function myEmail() { return request.auth.token.email.lower(); }
-    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
-    function isMember(uid) {
+    // L'administrateur est fixé par son e-mail (personne ne peut se donner ce rôle).
+    function isAdmin() { return signedIn() && request.auth.token.email == "timeovil05@gmail.com"; }
+    function roleDoc() { return get(/databases/$(database)/documents/roles/$(request.auth.uid)).data; }
+    function isActive() {
       return signedIn()
-        && exists(/databases/$(database)/documents/users/$(uid)/members/$(myEmail()))
-        && get(/databases/$(database)/documents/users/$(uid)/members/$(myEmail())).data.active == true;
+        && exists(/databases/$(database)/documents/roles/$(request.auth.uid))
+        && roleDoc().active == true;
+    }
+    function isProf() { return isActive() && roleDoc().role == "prof"; }
+    function isStaff() { return isAdmin() || isProf(); }
+    function isSelf(uid) { return isActive() && request.auth.uid == uid; }
+
+    // Comptes et rôles : seul l'admin les crée et les modifie.
+    match /roles/{uid} {
+      allow read: if (signedIn() && request.auth.uid == uid) || isStaff();
+      allow write: if isAdmin();
     }
 
-    // Suivi d'un élève : lui-même, ou un professeur à qui il a donné un accès actif.
+    // Suivi d'un élève.
     match /users/{uid} {
-      allow read: if isOwner(uid) || isMember(uid);
-      allow write: if isOwner(uid);
+      allow read: if isSelf(uid) || isStaff();
+      allow write: if isSelf(uid) || isAdmin();
 
-      // Liste des accès : seul l'élève la gère.
-      match /members/{mail} {
-        allow read, write: if isOwner(uid);
+      // Historique : écrit par tout le monde, lu par l'admin seulement.
+      match /history/{id} {
+        allow read: if isAdmin();
+        allow create: if isSelf(uid) || isStaff();
       }
-      // Tableaux, fiches, commentaires, historique.
+      // Commentaires : l'élève et les profs peuvent écrire.
+      match /comments/{id} {
+        allow read, create: if isSelf(uid) || isStaff();
+        allow update, delete: if isAdmin() || (signedIn() && resource.data.authorUid == request.auth.uid);
+      }
+      // Tableaux et fiches entreprises.
       match /{coll}/{id} {
-        allow read, write: if coll != "members" && (isOwner(uid) || isMember(uid));
+        allow read: if (isSelf(uid) || isStaff()) && coll != "history";
+        allow write: if (isSelf(uid) || isAdmin()) && coll != "history" && coll != "comments";
       }
-    }
-
-    // Index « partagé avec moi » pour les professeurs.
-    match /shares/{mail}/owners/{ownerUid} {
-      allow read: if signedIn() && mail == myEmail();
-      allow write: if isOwner(ownerUid);
     }
   }
 }

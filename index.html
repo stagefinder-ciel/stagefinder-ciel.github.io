@@ -5,90 +5,58 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StageFinder</title>
   <meta name="theme-color" content="#07100f">
-  <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="css/style.css?v=4">
+  <link rel="stylesheet" href="css/style.css?v=5">
 </head>
 <body>
-  <!-- Écran de connexion -->
   <div id="login" class="login hidden">
     <div class="login-card">
       <div class="logo big"></div>
       <h1>StageFinder</h1>
-      <p class="soft">Ton suivi de recherche de stage, une entreprise à la fois.</p>
+      <p class="soft">Trouve et suis ton stage, une entreprise à la fois.</p>
       <form id="loginForm">
         <label>E-mail<input type="email" id="loginEmail" required autocomplete="email"></label>
-        <label>Mot de passe<input type="password" id="loginPass" required minlength="6" autocomplete="current-password"></label>
+        <label>Mot de passe<input type="password" id="loginPass" required autocomplete="current-password"></label>
         <p id="loginError" class="error"></p>
         <button class="btn primary" type="submit" id="loginBtn">Se connecter</button>
         <button class="btn ghost" type="button" id="resetBtn">Mot de passe oublié</button>
       </form>
-      <p class="faint small">Pas de compte ? Demande un identifiant à l'administrateur.</p>
-    </div>
-  </div>
-
-  <!-- Écran de configuration manquante -->
-  <div id="noconfig" class="login hidden">
-    <div class="login-card">
-      <div class="logo big"></div>
-      <h1>StageFinder</h1>
-      <p class="soft">La connexion à Firebase n'est pas encore configurée.</p>
-      <p class="faint small">Remplis <code>js/firebase-config.js</code> avec la configuration web de ton projet Firebase.</p>
+      <p class="faint small">Pas de compte ? Demande-le à l'administrateur.</p>
     </div>
   </div>
 
   <div id="app" class="app hidden">
     <nav class="sidebar">
-      <button class="logo" data-go="home" aria-label="StageFinder, accueil"></button>
-      <div class="nav">
-        <button data-go="home" class="active"><i data-ic="home"></i><span>Accueil</span></button>
-        <button data-go="explore"><i data-ic="search"></i><span>Explorer</span></button>
-        <button data-go="follow"><i data-ic="pulse"></i><span>Suivi</span></button>
-        <button data-go="map"><i data-ic="map"></i><span>Carte</span></button>
-        <button data-go="talk"><i data-ic="chat"></i><span>Échanges</span></button>
-        <button data-go="history"><i data-ic="history"></i><span>Historique</span></button>
-        <button data-go="access" id="navAccess"><i data-ic="users"></i><span>Accès</span></button>
-      </div>
+      <button class="logo" data-go="home" aria-label="Accueil"></button>
+      <div class="nav" id="nav"></div>
       <div class="nav-bottom">
-        <div class="me" id="meName"></div>
-        <button id="logoutBtn"><i data-ic="logout"></i><span>Déconnexion</span></button>
-        <button id="installBtn"><i data-ic="laptop"></i><span>Installer</span></button>
+        <button class="me" id="meBtn" title="Mon profil"><span class="avatar" id="meAvatar"></span><span id="meName"></span><em id="meRole"></em></button>
+        <button id="logoutBtn" title="Se déconnecter"><i data-ic="logout"></i><span>Quitter</span></button>
       </div>
     </nav>
 
     <main>
-      <header class="topbar">
-        <span class="eyebrow">Tableau actif</span>
-        <select id="boardSelect"></select>
-        <button class="icon-btn danger" id="deleteBoardBtn" title="Supprimer le tableau"><i data-ic="trash"></i></button>
-        <select id="ownerSelect" class="hidden" title="Suivi affiché"></select>
+      <div id="viewing" class="viewing hidden"></div>
+      <header class="topbar" id="topbar">
+        <select id="boardSelect" title="Tableau actif"></select>
+        <button class="icon-btn" id="boardMenuBtn" title="Options du tableau"><i data-ic="dots"></i></button>
         <div class="spacer"></div>
-        <button class="btn small ghost" id="undoBtn" disabled><i data-ic="undo"></i>Annuler</button>
         <span class="sync" id="syncState"><span class="dot"></span><span>Synchronisé</span></span>
-        <button class="icon-btn" id="importBtn" title="Importer un Excel"><i data-ic="upload"></i></button>
-        <button class="icon-btn" id="exportBtn" title="Exporter en Excel"><i data-ic="download"></i></button>
-        <div class="themes" id="themes"></div>
         <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" hidden>
       </header>
-
-      <section id="view-home" class="view"></section>
-      <section id="view-explore" class="view hidden"></section>
-      <section id="view-follow" class="view hidden"></section>
-      <section id="view-map" class="view hidden"></section>
-      <section id="view-talk" class="view hidden"></section>
-      <section id="view-history" class="view hidden"></section>
-      <section id="view-access" class="view hidden"></section>
+      <section id="view" class="view"></section>
     </main>
   </div>
 
   <div id="modal" class="modal hidden"></div>
+  <div id="menu" class="menu hidden"></div>
   <div id="toast" class="toast hidden"></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script type="module" src="js/app.js?v=4"></script>
+  <script type="module" src="js/app.js?v=5"></script>
 </body>
 </html>

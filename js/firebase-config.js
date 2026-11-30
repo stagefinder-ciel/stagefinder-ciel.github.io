@@ -8,3 +8,6 @@ export const firebaseConfig = {
   messagingSenderId: "1046221757390",
   appId: "1:1046221757390:web:7a8e3c4ab87b2d8d90a99f"
 };
+
+// Compte administrateur (doit être le même que dans firestore.rules).
+export const ADMIN_EMAIL = "timeovil05@gmail.com";
