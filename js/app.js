@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=16";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=17";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -99,7 +99,7 @@ const THEMES = [
   { name: "Clair", dark: false, bg: "#f4f7f6", bgSoft: "#eef3f1", surface: "#ffffff", surface2: "#f1f5f3", surface3: "#e5ece9", field: "#ffffff", text: "#0f1f1b", textSoft: "#4a5e58", textFaint: "#7d8f89", line: "#dbe5e1", lineStrong: "#c3d2cc", accent: "#10a974", accentStrong: "#0b8a5e", accentSoft: "#d9f4ea", accentText: "#ffffff",
     grad: "radial-gradient(1100px 650px at 85% -15%, #10a97422, transparent 60%), radial-gradient(900px 600px at -10% 115%, #3b82f61c, transparent 60%), #f4f7f6", card: "linear-gradient(160deg, #ffffff, #f8fbfa)", hero: "linear-gradient(135deg, #c9f0e1, #ffffff 70%)" },
 ];
-function applyTheme(i) {
+function applyTheme(i, fromPrefs = false) {
   const t = THEMES[i] || THEMES[0]; const r = document.documentElement.style;
   const map = { bg: "--bg", bgSoft: "--bg-soft", surface: "--surface", surface2: "--surface-2", surface3: "--surface-3", field: "--field", text: "--text", textSoft: "--text-soft", textFaint: "--text-faint", line: "--line", lineStrong: "--line-strong", accent: "--accent", accentStrong: "--accent-strong", accentSoft: "--accent-soft", accentText: "--accent-text", grad: "--grad", card: "--card", hero: "--hero" };
   Object.entries(map).forEach(([k, v]) => r.setProperty(v, t[k]));
@@ -109,7 +109,8 @@ function applyTheme(i) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t.bg);
   try { localStorage.setItem("sf-theme", i); } catch {}
   document.querySelectorAll(".themes").forEach(drawThemes);
-  if (S && S.map) render();
+  if (!fromPrefs && typeof S !== "undefined" && S.me && S.prefs && S.prefs.theme !== i) { S.prefs.theme = i; FB.updateDoc(FB.doc(FB.db, "users", S.me.uid), { "prefs.theme": i }).catch(() => {}); }
+  if (typeof S !== "undefined" && S.map && S.view === "map") { S.map.remove(); S.map = null; render(); }
 }
 function drawThemes(box) {
   const cur = +(localStorage.getItem("sf-theme") || 0);
@@ -166,7 +167,7 @@ async function boot() {
     import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`),
   ]);
   const app = appM.initializeApp(firebaseConfig);
-  FB = { ...appM, ...authM, ...fsM, app, auth: authM.getAuth(app), db: fsM.initializeFirestore(app, { localCache: fsM.persistentLocalCache() }) };
+  FB = { ...appM, ...authM, ...fsM, app, auth: authM.getAuth(app), db: fsM.initializeFirestore(app, { localCache: fsM.persistentLocalCache({ tabManager: fsM.persistentMultipleTabManager() }) }) };
   FB.auth.languageCode = "fr";
   FB.onAuthStateChanged(FB.auth, onUser);
 }
@@ -189,6 +190,9 @@ async function onUser(u) {
   const uref = FB.doc(FB.db, "users", u.uid);
   const us = await FB.getDoc(uref).catch(() => null);
   if (!us || !us.exists()) await FB.setDoc(uref, { name: data.name, email, createdAt: nowISO() });
+  const up = us && us.exists() ? us.data().prefs || {} : {};
+  S.prefs = { ...DEFAULT_PREFS, ...up };
+  if (up.theme != null && +up.theme !== +(localStorage.getItem("sf-theme") || 0)) applyTheme(+up.theme, true);
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
   drawMe();
   listenDirectory();
@@ -298,12 +302,15 @@ async function log(action, target, detail = "", owner = S.owner) {
 async function saveCompany(c, action = "update", label) {
   if (!canEdit()) return toast("Lecture seule.");
   const data = { ...c, updatedAt: nowISO() }; delete data.id;
-  setSync("busy"); await FB.setDoc(dref("companies", c.id), data);
+  setSync("busy");
+  try { await FB.setDoc(dref("companies", c.id), data); }
+  catch (e) { setSync("off"); toast("Erreur d'enregistrement : " + (e.code || e.message), 5000); throw e; }
   log(action, c.name, label || "");
 }
 async function saveBoard(b, label) {
   const data = { ...b, updatedAt: nowISO() }; delete data.id;
-  await FB.setDoc(dref("workspaces", b.id), data);
+  try { await FB.setDoc(dref("workspaces", b.id), data); }
+  catch (e) { toast("Erreur d'enregistrement : " + (e.code || e.message), 5000); throw e; }
   if (label) log("board", b.name, label);
 }
 
@@ -359,6 +366,41 @@ function noBoard(el) {
 }
 
 /* ================= Accueil ================= */
+/* ================= Accueil personnalisable ================= */
+const WIDGETS = {
+  countdown: { label: "Compte à rebours du stage", icon: "cal" },
+  progress: { label: "Progression", icon: "trophy" },
+  goal: { label: "Objectif de la semaine", icon: "check" },
+  todo: { label: "À faire", icon: "list" },
+  upcoming: { label: "Relances à venir", icon: "bell" },
+  suggest: { label: "Suggestions du répertoire", icon: "book" },
+  tip: { label: "Conseil du jour", icon: "chat" },
+};
+const DEFAULT_PREFS = { widgets: Object.keys(WIDGETS).map((id) => ({ id, on: true })), greeting: "", city: "", cityCoords: null, weeklyGoal: 5, theme: null };
+const TIPS = [
+  "Appelle plutôt le mardi ou le jeudi matin : les responsables sont plus disponibles.",
+  "Un mail court (5 à 8 lignes) est plus souvent lu qu'un long mail.",
+  "Cite une chose précise sur l'entreprise : ça montre que tu as cherché.",
+  "Relance une seule fois après 7 jours, poliment, puis passe à la suite.",
+  "Prépare 2 phrases sur ce que tu sais faire : câblage, configuration, soudure…",
+  "Note le nom de la personne au téléphone : tu pourras la citer dans ton mail.",
+  "Vise large : plus tu contactes d'entreprises, plus vite tu trouves.",
+  "Une réponse négative n'est pas grave : demande si elle connaît une autre entreprise.",
+];
+function prefs() { return S.prefs || DEFAULT_PREFS; }
+function widgetList() {
+  const p = prefs().widgets || []; const known = p.filter((w) => WIDGETS[w.id]);
+  Object.keys(WIDGETS).forEach((id) => { if (!known.some((w) => w.id === id)) known.push({ id, on: true }); });
+  return known;
+}
+async function savePrefs(patch) {
+  S.prefs = { ...prefs(), ...patch };
+  try { await FB.updateDoc(FB.doc(FB.db, "users", S.me.uid), { prefs: S.prefs }); } catch (e) { toast("Réglages non enregistrés : " + (e.code || e.message)); }
+}
+function ring(pct, label, sub, color = "var(--accent)") {
+  const r = 52, c = 2 * Math.PI * r, off = c * (1 - Math.max(0, Math.min(1, pct)));
+  return `<div class="ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="${r}" class="ring-bg"/><circle cx="60" cy="60" r="${r}" class="ring-fg" style="stroke:${color};stroke-dasharray:${c};stroke-dashoffset:${off}"/></svg><div class="ring-txt"><b>${label}</b><span>${sub}</span></div></div>`;
+}
 function rHome() {
   const el = $("#view"); const b = board(); if (!b) return noBoard(el);
   const list = comps(); const n = (f) => list.filter(f).length;
@@ -368,30 +410,109 @@ function rHome() {
   const found = list.find((c) => stKey(c) === "found");
   const due = list.filter((c) => stKey(c) === "follow_up");
   const pos = list.filter((c) => stKey(c) === "positive");
-  const toContact = list.filter((c) => stKey(c) === "not_contacted").sort((a, c) => (c.priority === "high") - (a.priority === "high") || (c.favorite ? 1 : 0) - (a.favorite ? 1 : 0)).slice(0, 4);
-  let big = "Date ?", sub = "Ajoute les dates du stage dans les options du tableau (⋯).";
-  if (b.stageDate) { const d = daysBetween(todayISO(), b.stageDate); big = d > 0 ? `J-${d}` : !b.stageEnd || b.stageEnd >= todayISO() ? "En stage" : "Terminé"; sub = `Stage du ${fmtLong(b.stageDate)}${b.stageEnd ? " au " + fmtLong(b.stageEnd) : ""}`; }
-  const tasks = [
-    ...due.map((c) => ({ c, t: "Relancer", d: `Contactée le ${fmtDate(c.lastActionAt)}, toujours sans réponse.`, cls: "warn", act: "relance" })),
-    ...pos.map((c) => ({ c, t: "Confirmer le stage", d: "Réponse positive : remercie et demande le nom du tuteur.", cls: "good", act: "merci" })),
-    ...toContact.map((c) => ({ c, t: "Contacter", d: c.subdomain || "Envoie ta candidature.", cls: "", act: "candidature" })),
-  ];
-  const step = (label, val, color) => `<div class="fstep"><div class="fnum" style="color:${color}">${val}</div><div class="small soft">${label}</div><div class="bar"><span style="width:${list.length ? Math.round((val / list.length) * 100) : 0}%;background:${color}"></span></div></div>`;
-  const first = (S.ownerName || "").split(" ")[0];
-  el.innerHTML = `<div class="page">
-    <div class="hero"><div><p class="kicker">${viewingOther() ? "Suivi de " + esc(S.ownerName) : "Bonjour " + esc(first)}</p>
-      <h1 class="title">${found ? "Stage trouvé chez " + esc(found.name) + " !" : due.length ? `${due.length} relance${due.length > 1 ? "s" : ""} à faire aujourd'hui` : list.length ? "Continue, une entreprise à la fois." : "Commence par trouver des entreprises."}</h1></div>
-      ${canEdit() ? `<button class="btn primary" data-go2="search">${ic("book")}Ouvrir le répertoire</button>` : ""}</div>
-    <div class="home-grid">
-      <div class="card countdown"><p class="kicker">${ic("cal")} ${esc(b.name)}</p><div class="stage-big">${big}</div><p class="soft">${sub}</p></div>
-      <div class="card"><p class="kicker">Progression</p><div class="funnel">${step("Entreprises", list.length, "var(--blue)")}${step("Contactées", contacted, "var(--amber)")}${step("Réponses", answers, "var(--purple)")}${step("Positives", positive, "var(--green)")}</div></div>
-    </div>
-    <div class="card" style="margin-top:16px"><div class="card-h"><div class="badge-ic">${ic("check")}</div><div><h3>À faire</h3><p>Les prochaines actions, dans l'ordre.</p></div><span class="spacer"></span><span class="chip">${tasks.length}</span></div>
-      ${tasks.length ? tasks.slice(0, 8).map((x) => `<div class="task ${x.cls}"><div><b>${x.t} · ${esc(x.c.name)}</b><div class="small soft">${esc(x.d)}</div></div>
+  const toContact = list.filter((c) => stKey(c) === "not_contacted").sort((a, c) => (c.priority === "high") - (a.priority === "high") || (c.favorite ? 1 : 0) - (a.favorite ? 1 : 0));
+  const first = (viewingOther() ? S.ownerName : S.me.name || "").split(" ")[0];
+  const h = new Date().getHours(); const hello = h < 6 ? "Bonne nuit" : h < 12 ? "Bonjour" : h < 18 ? "Bon après-midi" : "Bonsoir";
+  const p = prefs();
+  const W = {};
+
+  // Compte à rebours
+  {
+    let label = "?", sub = "Ajoute les dates", pct = 0, info = "Ajoute les dates du stage dans les options du tableau (⋯).";
+    if (b.stageDate) {
+      const d = daysBetween(todayISO(), b.stageDate); const created = (b.createdAt || "").slice(0, 10) || todayISO();
+      if (d > 0) { const total = Math.max(1, daysBetween(created, b.stageDate)); pct = 1 - d / total; label = d; sub = d > 1 ? "jours" : "jour"; }
+      else if (!b.stageEnd || b.stageEnd >= todayISO()) { const tot = b.stageEnd ? Math.max(1, daysBetween(b.stageDate, b.stageEnd)) : 1; pct = b.stageEnd ? -d / tot : 1; label = "En"; sub = "stage"; }
+      else { pct = 1; label = "Fini"; sub = "bravo"; }
+      info = `Du ${fmtLong(b.stageDate)}${b.stageEnd ? " au " + fmtLong(b.stageEnd) : ""}`;
+    }
+    W.countdown = `<div class="card w-countdown"><div class="w-h">${ic("cal")}<span>${esc(b.name)}</span></div><div class="cd-body">${ring(pct, label, sub)}<div><div class="cd-title">${found ? "Stage trouvé !" : b.stageDate && daysBetween(todayISO(), b.stageDate) > 0 ? "avant le début du stage" : "Ton stage"}</div><p class="soft">${info}</p>${found ? `<span class="chip accent">${ic("trophy")} ${esc(found.name)}</span>` : ""}</div></div></div>`;
+  }
+  // Progression
+  {
+    const steps = [["Entreprises", list.length, "var(--blue)", "building"], ["Contactées", contacted, "var(--amber)", "send"], ["Réponses", answers, "var(--purple)", "chat"], ["Positives", positive, "var(--green)", "trophy"]];
+    W.progress = `<div class="card w-progress"><div class="w-h">${ic("trophy")}<span>Progression</span></div><div class="kpis">${steps.map(([l, v, c, i]) => `<div class="kpi" style="--k:${c}"><div class="kpi-ic">${ic(i)}</div><div class="kpi-n">${v}</div><div class="kpi-l">${l}</div><div class="bar"><span style="width:${list.length ? Math.round((v / list.length) * 100) : 0}%;background:${c}"></span></div></div>`).join("")}</div></div>`;
+  }
+  // Objectif de la semaine
+  {
+    const monday = (() => { const d = new Date(); const k = (d.getDay() + 6) % 7; d.setDate(d.getDate() - k); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); })();
+    const done = list.filter((c) => c.lastActionAt && c.lastActionAt >= monday && stKey(c) !== "not_contacted").length;
+    const goal = Math.max(1, +p.weeklyGoal || 5);
+    W.goal = `<div class="card w-goal"><div class="w-h">${ic("check")}<span>Objectif de la semaine</span></div><div class="cd-body">${ring(done / goal, `${done}/${goal}`, "contacts", done >= goal ? "var(--green)" : "var(--amber)")}<div><div class="cd-title">${done >= goal ? "Objectif atteint !" : `Encore ${goal - done} entreprise${goal - done > 1 ? "s" : ""}`}</div><p class="soft">Contacts et relances depuis lundi. Change l'objectif dans « Personnaliser ».</p></div></div></div>`;
+  }
+  // À faire
+  {
+    const tasks = [
+      ...due.map((c) => ({ c, t: "Relancer", d: `Contactée le ${fmtDate(c.lastActionAt)}, toujours sans réponse.`, cls: "warn", act: "relance", i: "bell" })),
+      ...pos.map((c) => ({ c, t: "Confirmer le stage", d: "Réponse positive : remercie et demande le nom du tuteur.", cls: "good", act: "merci", i: "trophy" })),
+      ...toContact.slice(0, 5).map((c) => ({ c, t: "Contacter", d: c.subdomain || "Envoie ta candidature.", cls: "", act: "candidature", i: "send" })),
+    ];
+    W.todo = `<div class="card w-todo"><div class="w-h">${ic("list")}<span>À faire</span><em>${tasks.length}</em></div>
+      ${tasks.length ? tasks.slice(0, 7).map((x) => `<div class="task ${x.cls}"><div class="task-ic">${ic(x.i)}</div><div class="task-main"><b>${x.t} · ${esc(x.c.name)}</b><div class="small soft">${esc(x.d)}</div></div>
         <div class="row-btns">${canEdit() ? `<button class="btn small" data-tpl="${x.act}|${x.c.id}">${ic("mail")}${x.act === "relance" ? "Relancer" : x.act === "merci" ? "Remercier" : "Écrire"}</button>` : ""}<button class="btn small ghost" data-open="${x.c.id}">Ouvrir</button></div></div>`).join("")
-        : `<div class="empty">${ic("trophy")}<p>Rien à faire pour l'instant.</p></div>`}
-    </div></div>`;
+        : `<div class="empty">${ic("trophy")}<p>Rien à faire pour l'instant.${canEdit() ? `<br><button class="btn small primary" data-go2="search" style="margin-top:10px">${ic("book")}Trouver des entreprises</button>` : ""}</p></div>`}</div>`;
+  }
+  // Relances à venir
+  {
+    const up = list.filter((c) => stKey(c) === "waiting" && c.followUpAt).sort((a, c) => a.followUpAt.localeCompare(c.followUpAt)).slice(0, 5);
+    W.upcoming = `<div class="card w-upcoming"><div class="w-h">${ic("bell")}<span>Relances à venir</span></div>${up.length ? up.map((c) => { const d = daysBetween(todayISO(), c.followUpAt); return `<div class="mini-row" data-open="${c.id}"><span class="date-pill"><b>${new Date(c.followUpAt + "T12:00").getDate()}</b>${new Date(c.followUpAt + "T12:00").toLocaleDateString("fr-FR", { month: "short" })}</span><div><b>${esc(c.name)}</b><div class="small soft">dans ${d} jour${d > 1 ? "s" : ""}</div></div></div>`; }).join("") : `<p class="soft small">Aucune relance prévue. Quand tu contactes une entreprise, la relance s'affiche ici.</p>`}</div>`;
+  }
+  // Suggestions du répertoire
+  {
+    const have = new Set(S.companies.filter((c) => !c.deletedAt).map((c) => c.dirId).filter(Boolean));
+    const haveName = new Set(S.companies.filter((c) => !c.deletedAt).map((c) => norm(c.name)));
+    const center = p.cityCoords;
+    const sug = (S.dir || []).filter((d) => !have.has(d.id) && !haveName.has(norm(d.name)) && cielHist(d).length && (d.email || (d.tutors || []).some((t) => t.email)))
+      .map((d) => ({ d, dist: center && d.lat != null ? km(center, { lat: +d.lat, lng: +d.lng }) : null }))
+      .sort((a, c) => (a.dist ?? 999) - (c.dist ?? 999) || cielHist(c.d).length - cielHist(a.d).length).slice(0, 4);
+    W.suggest = `<div class="card w-suggest"><div class="w-h">${ic("book")}<span>Suggestions${p.city ? " près de " + esc(p.city) : ""}</span></div>
+      ${sug.length ? `<div class="sug-grid">${sug.map(({ d, dist }) => `<div class="sug" data-dir="${d.id}"><b>${esc(d.name)}</b><div class="small soft">${esc(d.city || "")}${dist != null ? " · " + dist.toFixed(0) + " km" : ""}</div><span class="chip accent">${ic("users")} ${cielHist(d).length} stage${cielHist(d).length > 1 ? "s" : ""} CIEL</span></div>`).join("")}</div>` : `<p class="soft small">${(S.dir || []).length ? "Tu as déjà ajouté les meilleures suggestions." : "Le répertoire se charge…"}</p>`}
+      ${!p.city ? `<p class="small faint">Indique ta ville dans « Personnaliser » pour avoir les plus proches.</p>` : ""}</div>`;
+  }
+  // Conseil du jour
+  W.tip = `<div class="card w-tip"><div class="w-h">${ic("chat")}<span>Conseil du jour</span></div><p class="tip">${TIPS[(new Date().getDate() + new Date().getMonth()) % TIPS.length]}</p></div>`;
+
+  const order = widgetList().filter((w) => w.on).map((w) => w.id);
+  const msg = p.greeting ? esc(p.greeting) : found ? "Stage trouvé, bravo !" : due.length ? `${due.length} relance${due.length > 1 ? "s" : ""} à faire aujourd'hui.` : list.length ? "Continue, une entreprise à la fois." : "Commence par trouver des entreprises.";
+  el.innerHTML = `<div class="page">
+    <div class="home-hero">
+      <div><p class="kicker">${new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}</p>
+        <h1 class="title">${viewingOther() ? "Suivi de " + esc(S.ownerName) : `${hello} ${esc(first)}`}</h1><p class="hero-msg">${msg}</p></div>
+      <div class="row-btns">${canEdit() ? `<button class="btn primary" data-go2="search">${ic("book")}Répertoire</button>` : ""}<button class="btn" id="h-custom">${ic("edit")}Personnaliser</button></div>
+    </div>
+    <div class="widgets">${order.map((id) => W[id]).join("") || `<div class="card empty">Tous les blocs sont masqués. Clique sur « Personnaliser ».</div>`}</div></div>`;
   bindCommon(el);
+  $$("[data-dir]", el).forEach((x) => (x.onclick = () => dirModal(S.dir.find((d) => d.id === x.dataset.dir))));
+  $$(".mini-row", el).forEach((x) => (x.onclick = () => { S.sel = x.dataset.open; S.exMode = "list"; go("companies"); }));
+  $("#h-custom").onclick = customizeModal;
+}
+function customizeModal() {
+  const p = prefs(); let ws = widgetList().map((w) => ({ ...w }));
+  const drawList = () => {
+    $("#cz-list").innerHTML = ws.map((w, i) => `<div class="cz-row ${w.on ? "" : "off"}"><label class="cz-check"><input type="checkbox" data-on="${i}" ${w.on ? "checked" : ""}>${ic(WIDGETS[w.id].icon)}<span>${WIDGETS[w.id].label}</span></label>
+      <div class="row-btns"><button type="button" class="icon-btn" data-up="${i}" title="Monter" ${i === 0 ? "disabled" : ""}>↑</button><button type="button" class="icon-btn" data-down="${i}" title="Descendre" ${i === ws.length - 1 ? "disabled" : ""}>↓</button></div></div>`).join("");
+    paintIcons($("#cz-list"));
+    $$("[data-on]").forEach((c) => (c.onchange = () => { ws[+c.dataset.on].on = c.checked; drawList(); }));
+    $$("[data-up]").forEach((b) => (b.onclick = () => { const i = +b.dataset.up; [ws[i - 1], ws[i]] = [ws[i], ws[i - 1]]; drawList(); }));
+    $$("[data-down]").forEach((b) => (b.onclick = () => { const i = +b.dataset.down; [ws[i + 1], ws[i]] = [ws[i], ws[i + 1]]; drawList(); }));
+  };
+  openModal("Personnaliser mon accueil", "Enregistrer", `
+    <p class="full small soft">Ces réglages ne concernent que ton compte. Ils te suivent sur tous tes appareils.</p>
+    <div class="full"><span class="lbl">Blocs affichés (coche, puis range avec ↑ ↓)</span><div id="cz-list" class="cz-list"></div></div>
+    <label class="full">Message d'accueil<input id="cz-msg" maxlength="90" value="${esc(p.greeting || "")}" placeholder="Laisse vide pour un message automatique"></label>
+    <label>Ma ville (pour les suggestions)<input id="cz-city" value="${esc(p.city || "")}" placeholder="Ex. Les Épesses"></label>
+    <label>Objectif : entreprises par semaine<input id="cz-goal" type="number" min="1" max="50" value="${p.weeklyGoal || 5}"></label>
+    <div class="full"><span class="lbl">Thème</span><div class="themes big" id="cz-themes"></div></div>
+    <div class="full"><button type="button" class="btn small ghost" id="cz-reset">Remettre l'accueil par défaut</button></div>`, async () => {
+    const city = $("#cz-city").value.trim(); let cityCoords = p.cityCoords;
+    if (city && city !== p.city) { const g = await geocode(city).catch(() => null); if (!g) { toast("Ville introuvable."); return false; } cityCoords = g; }
+    if (!city) cityCoords = null;
+    await savePrefs({ widgets: ws, greeting: $("#cz-msg").value.trim(), city, cityCoords, weeklyGoal: Math.max(1, +$("#cz-goal").value || 5) });
+    toast("Accueil personnalisé."); render();
+  }, () => {
+    drawList(); drawThemes($("#cz-themes"));
+    $("#cz-reset").onclick = () => { ws = DEFAULT_PREFS.widgets.map((w) => ({ ...w })); $("#cz-msg").value = ""; $("#cz-goal").value = 5; drawList(); };
+  });
 }
 function bindCommon(el) {
   $$("[data-go2]", el).forEach((x) => (x.onclick = () => go(x.dataset.go2)));
@@ -451,7 +572,7 @@ function drawKanban(box) {
   box.className = "kanban";
   const list = filtered(); const cols = STATUS.filter(([k]) => k !== "paused" || list.some((c) => stKey(c) === "paused"));
   box.innerHTML = cols.map(([k, l, colr]) => { const items = list.filter((c) => stKey(c) === k); return `
-    <div class="kcol" data-st="${k}"><div class="kcol-h"><span class="dot" style="background:${colr}"></span>${l}<em>${items.length}</em></div>
+    <div class="kcol" data-st="${k}" style="--kc:${colr}"><div class="kcol-h"><span class="dot" style="background:${colr}"></span>${l}<em>${items.length}</em></div>
     <div class="kcol-b">${items.map((c) => `<div class="kcard" draggable="${canEdit()}" data-id="${c.id}"><b>${esc(c.name)}</b><div class="small soft">${esc(c.city || "")}${c.followUpAt && k === "follow_up" ? " · prévue le " + fmtDate(c.followUpAt) : ""}</div></div>`).join("") || `<p class="kempty">${canEdit() ? "Glisse une fiche ici" : "—"}</p>`}</div></div>`; }).join("");
   $$(".kcard", box).forEach((c) => {
     c.onclick = () => { S.sel = c.dataset.id; S.exMode = "list"; localStorage.setItem("sf-exmode", "list"); rCompanies(); paintIcons(); };
@@ -842,21 +963,59 @@ function importModal() {
 }
 
 /* ================= Carte ================= */
+function pinIcon(color, glyph = "building", small = false, selected = false) {
+  const s = small ? 30 : 40;
+  const html = `<div class="pin ${small ? "pin-s" : ""} ${selected ? "pin-sel" : ""}" style="--pc:${color}"><svg viewBox="0 0 40 52" width="${s}" height="${s * 1.3}"><defs><linearGradient id="g${color.replace(/\W/g, "")}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset="1" stop-color="#000" stop-opacity=".15"/></linearGradient></defs>
+    <path d="M20 51c-1.2 0-1.9-.7-2.6-1.8C12 40.7 2 30.4 2 19.5 2 9.3 10.1 1.5 20 1.5S38 9.3 38 19.5C38 30.4 28 40.7 22.6 49.2c-.7 1.1-1.4 1.8-2.6 1.8z" fill="${color}" stroke="#fff" stroke-width="2.5"/>
+    <path d="M20 51c-1.2 0-1.9-.7-2.6-1.8C12 40.7 2 30.4 2 19.5 2 9.3 10.1 1.5 20 1.5S38 9.3 38 19.5C38 30.4 28 40.7 22.6 49.2c-.7 1.1-1.4 1.8-2.6 1.8z" fill="url(#g${color.replace(/\W/g, "")})"/>
+    <circle cx="20" cy="19" r="11.5" fill="#fff" fill-opacity=".95"/></svg><i class="pin-glyph" style="color:${color}"><svg viewBox="0 0 24 24">${ICONS[glyph] || ""}</svg></i></div>`;
+  return L.divIcon({ html, className: "pin-wrap", iconSize: [s, s * 1.3], iconAnchor: [s / 2, s * 1.3], tooltipAnchor: [0, -s * 1.1], popupAnchor: [0, -s * 1.1] });
+}
+const ST_GLYPH = { not_contacted: "building", waiting: "cal", follow_up: "bell", positive: "check", rejected: "close", found: "trophy", paused: "dots" };
+function clusterIcon(cluster) {
+  const n = cluster.getChildCount(); const sz = n < 10 ? 38 : n < 50 ? 46 : 56;
+  return L.divIcon({ html: `<div class="cl" style="width:${sz}px;height:${sz}px"><span>${n}</span></div>`, className: "cl-wrap", iconSize: [sz, sz] });
+}
+function tileLayer() {
+  const style = (THEMES[+(localStorage.getItem("sf-theme") || 0)] || THEMES[0]).dark ? "dark_all" : "voyager";
+  return L.tileLayer(`https://{s}.basemaps.cartocdn.com/${style}/{z}/{x}/{y}{r}.png`, { attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · © <a href="https://carto.com/attributions">CARTO</a>', subdomains: "abcd", maxZoom: 19 });
+}
 function rMap() {
   const el = $("#view"); const b = board(); if (!b) return noBoard(el);
   const list = comps().filter((c) => c.latitude && c.longitude);
+  S.mapDir = S.mapDir ?? false;
   if (!S.map) {
-    el.innerHTML = `<div class="page"><div class="hero"><div><p class="kicker">Carte</p><h1 class="title">${esc(b.name)}</h1><p class="soft">${list.length} entreprise(s) placée(s) sur la carte.</p></div><div class="legend">${STATUS.map(([, l, c]) => `<span><i class="ldot" style="background:${c}"></i>${l}</span>`).join("")}</div></div>
-      <div class="map-wrap"><div id="mapBox"></div><div id="mapCard" class="card map-card hidden"></div></div></div>`;
-    S.map = L.map("mapBox").setView([46.87, -0.95], 9);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OpenStreetMap", maxZoom: 18 }).addTo(S.map);
-    S.layer = L.layerGroup().addTo(S.map);
-    if (list.length) S.map.fitBounds(L.latLngBounds(list.map((c) => [+c.latitude, +c.longitude])).pad(0.25), { maxZoom: 12 });
+    el.innerHTML = `<div class="map-page"><div class="map-wrap"><div id="mapBox"></div>
+      <div class="map-panel card"><div class="w-h">${ic("map")}<span>${esc(b.name)}</span></div>
+        <div class="legend">${STATUS.map(([k, l, c]) => `<span><i class="ldot" style="background:${c}"></i>${l}</span>`).join("")}</div>
+        <label class="check-line small"><input type="checkbox" id="mp-dir" ${S.mapDir ? "checked" : ""}> Afficher aussi le répertoire (${(S.dir || []).filter((d) => d.lat != null).length})</label>
+        <p class="small faint" id="mp-count"></p></div>
+      <div id="mapCard" class="card map-card hidden"></div></div></div>`;
+    S.map = L.map("mapBox", { zoomControl: false }).setView([46.87, -0.95], 10);
+    L.control.zoom({ position: "bottomright" }).addTo(S.map);
+    tileLayer().addTo(S.map);
+    S.layer = L.markerClusterGroup ? L.markerClusterGroup({ iconCreateFunction: clusterIcon, showCoverageOnHover: false, maxClusterRadius: 45 }) : L.layerGroup();
+    S.dirLayer = L.markerClusterGroup ? L.markerClusterGroup({ iconCreateFunction: (c) => { const n = c.getChildCount(); return L.divIcon({ html: `<div class="cl cl-dir"><span>${n}</span></div>`, className: "cl-wrap", iconSize: [36, 36] }); }, showCoverageOnHover: false, maxClusterRadius: 50 }) : L.layerGroup();
+    S.map.addLayer(S.layer);
+    if (S.mapDir) S.map.addLayer(S.dirLayer);
+    $("#mp-dir").onchange = (e) => { S.mapDir = e.target.checked; if (S.mapDir) S.map.addLayer(S.dirLayer); else S.map.removeLayer(S.dirLayer); };
+    S.map.on("click", () => $("#mapCard").classList.add("hidden"));
+    if (list.length) S.map.fitBounds(L.latLngBounds(list.map((c) => [+c.latitude, +c.longitude])).pad(0.3), { maxZoom: 13 });
   }
-  S.layer.clearLayers();
-  list.forEach((c) => L.circleMarker([+c.latitude, +c.longitude], { radius: 9, color: getComputedStyle(document.documentElement).getPropertyValue("--bg").trim() || "#07100f", weight: 2, fillColor: ST[stKey(c)].color, fillOpacity: 0.95 }).addTo(S.layer).bindTooltip(c.name).on("click", () => {
-    const box = $("#mapCard"); box.classList.remove("hidden"); box.innerHTML = companyCard(c, true); bindCard(box, c, () => box.classList.add("hidden"));
-  }));
+  S.layer.clearLayers(); S.dirLayer.clearLayers();
+  list.forEach((c) => {
+    const k = stKey(c);
+    L.marker([+c.latitude, +c.longitude], { icon: pinIcon(ST[k].color, ST_GLYPH[k]), riseOnHover: true }).addTo(S.layer)
+      .bindTooltip(`<b>${esc(c.name)}</b><br>${ST[k].label}`, { direction: "top", className: "pin-tip" })
+      .on("click", () => { const box = $("#mapCard"); box.classList.remove("hidden"); box.innerHTML = companyCard(c, true); bindCard(box, c, () => box.classList.add("hidden")); });
+  });
+  const have = new Set(list.map((c) => c.dirId).filter(Boolean));
+  (S.dir || []).filter((d) => d.lat != null && !have.has(d.id)).forEach((d) => {
+    L.marker([+d.lat, +d.lng], { icon: pinIcon(cielHist(d).length ? "#8a94a6" : "#5b6472", "book", true) }).addTo(S.dirLayer)
+      .bindTooltip(`<b>${esc(d.name)}</b><br>Répertoire${cielHist(d).length ? " · " + cielHist(d).length + " stage(s) CIEL" : ""}`, { direction: "top", className: "pin-tip" })
+      .on("click", () => dirModal(d));
+  });
+  $("#mp-count").textContent = `${list.length} entreprise(s) de ton tableau sur la carte${comps().length - list.length ? ` · ${comps().length - list.length} sans adresse` : ""}.`;
   setTimeout(() => S.map && S.map.invalidateSize(), 60);
 }
 
