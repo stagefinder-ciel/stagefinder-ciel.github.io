@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=8";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=9";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -84,6 +84,29 @@ const TERMS = [
   ["Audiovisuel", ["caméras", "sonorisation", "éclairage", "streaming"]],
 ];
 
+const THEMES = [
+  { name: "Menthe", accent: "#69edba", strong: "#35c991", soft: "#153b30", text: "#052319" },
+  { name: "Océan", accent: "#70b7ff", strong: "#4c97e8", soft: "#142c45", text: "#04182e" },
+  { name: "Lavande", accent: "#b2a4ff", strong: "#8d7cf5", soft: "#27224a", text: "#140f33" },
+  { name: "Corail", accent: "#ff8a8a", strong: "#ef6464", soft: "#3e1c22", text: "#2e0a0d" },
+  { name: "Soleil", accent: "#ffc765", strong: "#f0a93a", soft: "#3b2e14", text: "#2a1c02" },
+];
+function applyTheme(i) {
+  const t = THEMES[i] || THEMES[0]; const r = document.documentElement.style;
+  r.setProperty("--accent", t.accent); r.setProperty("--accent-strong", t.strong); r.setProperty("--accent-soft", t.soft); r.setProperty("--accent-text", t.text);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#07100f");
+  try { localStorage.setItem("sf-theme", i); } catch {}
+  document.querySelectorAll(".themes").forEach(drawThemes);
+}
+function drawThemes(box) {
+  const cur = +(localStorage.getItem("sf-theme") || 0);
+  box.innerHTML = THEMES.map((x, j) => `<button type="button" title="Thème ${x.name}" aria-label="Thème ${x.name}" style="--dot:${x.accent}" class="${cur === j ? "on" : ""}" data-th="${j}"></button>`).join("");
+  box.querySelectorAll("[data-th]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); applyTheme(+b.dataset.th); }));
+}
+function labelTables(root) {
+  root.querySelectorAll("table").forEach((t) => { const h = [...t.querySelectorAll("th")].map((th) => th.textContent.trim()); t.querySelectorAll("tr").forEach((tr) => [...tr.children].forEach((td, i) => td.tagName === "TD" && td.setAttribute("data-label", h[i] || ""))); });
+}
+
 /* ================= Outils ================= */
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const todayISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
@@ -120,6 +143,7 @@ const canEdit = () => !viewingOther() || isAdmin();
 
 /* ================= Démarrage ================= */
 paintIcons();
+applyTheme(+(localStorage.getItem("sf-theme") || 0));
 boot();
 async function boot() {
   const [appM, authM, fsM] = await Promise.all([
@@ -172,13 +196,14 @@ function drawMe() { $("#meName").textContent = S.me.name; $("#meRole").textConte
 $("#meBtn").onclick = () => openModal("Mon profil", "Enregistrer", `
   <label class="full">Nom affiché<input id="me-name" value="${esc(S.me.name)}" ${isAdmin() ? "" : "readonly"}></label>
   <p class="full small soft">${esc(S.me.email)} · ${ROLES[S.role]}${S.me.classe ? " · " + esc(S.me.classe) : ""}${isAdmin() ? "" : "<br>Pour changer ton nom, demande à l'administrateur."}</p>
+  <div class="full"><span class="lbl">Couleur du thème</span><div class="themes big" id="me-themes"></div></div>
   <div class="full"><button type="button" class="btn small" id="me-pw">${ic("key")}Changer mon mot de passe (par e-mail)</button></div>`, async () => {
   if (!isAdmin()) return;
   const n = $("#me-name").value.trim(); if (!n) return false;
   await FB.updateDoc(FB.doc(FB.db, "roles", S.me.uid), { name: n });
   await FB.updateDoc(FB.doc(FB.db, "users", S.me.uid), { name: n });
   S.me.name = n; drawMe(); toast("Profil mis à jour.");
-}, () => { $("#me-pw").onclick = async () => { await FB.sendPasswordResetEmail(FB.auth, S.me.email); toast("E-mail envoyé : suis le lien pour choisir un nouveau mot de passe."); }; });
+}, () => { drawThemes($("#me-themes")); $("#me-pw").onclick = async () => { await FB.sendPasswordResetEmail(FB.auth, S.me.email); toast("E-mail envoyé : suis le lien pour choisir un nouveau mot de passe."); }; });
 
 /* ================= Navigation ================= */
 function navItems() {
@@ -188,8 +213,16 @@ function navItems() {
   return [...own, ["sep"], ["students", "users", "Élèves"], ["accounts", "key", "Comptes"], ["history", "history", "Historique"]];
 }
 function buildNav() {
-  $("#nav").innerHTML = navItems().map(([k, i, l]) => (k === "sep" ? `<hr>` : `<button data-go="${k}" class="${S.view === k ? "active" : ""}">${ic(i)}<span>${l}</span></button>`)).join("");
+  const items = navItems().filter(([k]) => k !== "sep");
+  let n = 0;
+  $("#nav").innerHTML = navItems().map(([k, i, l]) => (k === "sep" ? `<hr>` : `<button data-go="${k}" class="${S.view === k ? "active" : ""} ${n++ >= 4 ? "extra" : ""}">${ic(i)}<span>${l}</span></button>`)).join("") +
+    `<button class="more-btn ${items.slice(4).some(([k]) => k === S.view) ? "active" : ""}" id="moreBtn">${ic("dots")}<span>Plus</span></button>`;
   $$("#nav [data-go]").forEach((b) => (b.onclick = () => go(b.dataset.go)));
+  $("#moreBtn").onclick = (e) => {
+    e.stopPropagation();
+    const extra = items.slice(4).map(([k, i, l]) => [i, l, () => go(k)]);
+    openMenu(e.currentTarget, [...extra, ["user", "Mon profil et thème", () => $("#meBtn").click()], ["logout", "Se déconnecter", () => FB.signOut(FB.auth)]], true);
+  };
   $(".sidebar .logo").onclick = () => go(S.role === "prof" && !viewingOther() ? "students" : "home");
 }
 function go(v) {
@@ -282,10 +315,12 @@ $("#boardMenuBtn").onclick = (e) => {
   }]);
   openMenu(e.currentTarget, items);
 };
-function openMenu(anchor, items) {
+function openMenu(anchor, items, up = false) {
   const m = $("#menu"); const r = anchor.getBoundingClientRect();
   m.innerHTML = items.map(([i, l], k) => `<button data-k="${k}">${ic(i)}${l}</button>`).join("");
-  m.style.top = r.bottom + 6 + "px"; m.style.left = Math.max(8, Math.min(r.left, innerWidth - 290)) + "px"; m.classList.remove("hidden"); paintIcons(m);
+  m.classList.remove("hidden"); paintIcons(m);
+  m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + "px";
+  m.style.top = (up ? Math.max(8, r.top - m.offsetHeight - 6) : r.bottom + 6) + "px";
   $$("button", m).forEach((b) => (b.onclick = () => { m.classList.add("hidden"); items[+b.dataset.k][2](); }));
   setTimeout(() => document.addEventListener("click", () => m.classList.add("hidden"), { once: true }), 0);
 }
@@ -380,6 +415,7 @@ function drawBody() {
   const box = $("#ex-body"); if (!box) return;
   if (S.exMode === "kanban") return drawKanban(box);
   box.className = "split" + (S.sel ? " has-sel" : "");
+  box.onclick = (e) => { if (e.target === box && S.sel) { S.sel = null; box.classList.remove("has-sel"); drawList(); drawDetail(); } };
   box.innerHTML = `<div class="list" id="ex-list"></div><div class="detail" id="ex-detail"></div>`;
   drawList(); drawDetail();
 }
@@ -695,6 +731,7 @@ async function rStudents() {
     ${rows.map((r) => `<tr class="${r.p.active ? "" : "off"}"><td><b>${esc(r.p.name)}</b>${r.p.active ? "" : ` <span class="chip">désactivé</span>`}</td><td>${esc(r.p.classe || "—")}</td><td>${esc(r.board)}</td><td>${r.n}</td><td>${r.contacted}</td><td>${r.late ? `<span class="chip warn">${r.late}</span>` : "0"}</td>
       <td>${r.found ? `<span class="pill" style="--sc:var(--green)">Stage : ${esc(r.found.name)}</span>` : r.pos ? `<span class="pill" style="--sc:var(--green)">${r.pos} réponse(s) positive(s)</span>` : `<span class="soft">En recherche</span>`}</td>
       <td class="small soft">${r.last ? fmtDT(r.last) : "—"}</td><td><button class="btn small" data-see="${r.p.uid}">${ic("eye")}Voir</button></td></tr>`).join("") || `<tr><td colspan="9" class="empty">Aucun élève pour le moment.${isAdmin() ? " Crée des comptes dans « Comptes »." : ""}</td></tr>`}</tbody></table>`;
+  labelTables(el);
   $$("[data-see]", el).forEach((b) => (b.onclick = () => { const p = S.people.find((x) => x.uid === b.dataset.see); setOwner(p.uid, p.name); go("home"); }));
   paintIcons(el);
 }
@@ -719,6 +756,7 @@ async function drawAccounts() {
       <td>${p.role === "admin" ? "Admin" : `<select data-role="${p.uid}"><option value="eleve" ${p.role === "eleve" ? "selected" : ""}>Élève</option><option value="prof" ${p.role === "prof" ? "selected" : ""}>Professeur</option></select>`}</td>
       <td>${esc(p.classe || "—")}</td><td>${p.active ? `<span class="pill" style="--sc:var(--green)">Actif</span>` : `<span class="pill" style="--sc:var(--red)">Désactivé</span>`}</td>
       <td>${p.role === "admin" ? "" : `<div class="row-btns"><button class="btn small" data-pw="${esc(p.email)}" title="Renvoyer l'e-mail de mot de passe">${ic("key")}Mot de passe</button><button class="btn small ${p.active ? "danger" : ""}" data-tog="${p.uid}">${p.active ? "Désactiver" : "Réactiver"}</button></div>`}</td></tr>`).join("")}</tbody></table>`;
+  labelTables($("#acc-tbl"));
   $$("[data-role]").forEach((s) => (s.onchange = async () => { await FB.updateDoc(FB.doc(FB.db, "roles", s.dataset.role), { role: s.value }); logAdmin(S.people.find((p) => p.uid === s.dataset.role).name, "Rôle : " + ROLES[s.value]); toast("Rôle modifié."); }));
   $$("[data-tog]").forEach((b) => (b.onclick = async () => { const p = S.people.find((x) => x.uid === b.dataset.tog); await FB.updateDoc(FB.doc(FB.db, "roles", p.uid), { active: !p.active }); logAdmin(p.name, p.active ? "Compte désactivé" : "Compte réactivé"); drawAccounts(); }));
   $$("[data-pw]").forEach((b) => (b.onclick = async () => { await FB.sendPasswordResetEmail(FB.auth, b.dataset.pw); toast("E-mail de mot de passe renvoyé."); }));
