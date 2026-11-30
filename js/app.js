@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=24";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=25";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -763,11 +763,12 @@ const SIRENE_NAF = {
 };
 const BIG_ONLY = new Set(["43.21A", "43.21B", "71.12B", "47.41Z", "47.42Z"]); // secteurs très nombreux : seulement les entreprises de 10 salariés et plus
 const SCHOOL = { lat: 46.958, lng: -0.893 };
+const STAFF = { "03": "6 à 9 salariés", "11": "10 à 19 salariés", "12": "20 à 49 salariés", "21": "50 à 99 salariés", "22": "100 à 199 salariés", "31": "200 à 249 salariés", "32": "250 à 499 salariés", "41": "500 à 999 salariés", "42": "1 000 à 1 999 salariés", "51": "2 000 à 4 999 salariés", "52": "5 000 à 9 999 salariés", "53": "10 000 salariés et plus" };
 async function scanSirene(btn, dry = false) {
   const depts = ["85", "49", "79", "44", "17", "86"]; const out = new Map(); let done = 0; const naf = Object.keys(SIRENE_NAF); const total = naf.length * depts.length;
   const get = async (u) => { for (let k = 0; k < 4; k++) { const r = await fetch(u); if (r.status === 429) { await new Promise((x) => setTimeout(x, 1500 * (k + 1))); continue; } return r.ok ? r.json() : null; } return null; };
   for (const code of naf) for (const dep of depts) {
-    const eff = BIG_ONLY.has(code) ? "11,12,21,22,31,32,41,42,51,52,53" : "01,02,03,11,12,21,22,31,32,41,42,51,52,53";
+    const eff = BIG_ONLY.has(code) ? "11,12,21,22,31,32,41,42,51,52,53" : "03,11,12,21,22,31,32,41,42,51,52,53"; // 6 salariés et plus
     for (let page = 1; page <= 20; page++) {
       const j = await get(`https://recherche-entreprises.api.gouv.fr/search?activite_principale=${code}&departement=${dep}&etat_administratif=A&tranche_effectif_salarie=${eff}&per_page=25&page=${page}`);
       await new Promise((x) => setTimeout(x, 170));
@@ -775,10 +776,10 @@ async function scanSirene(btn, dry = false) {
       for (const r of j.results) for (const e of r.matching_etablissements || []) {
         if (e.etat_administratif !== "A" || !e.latitude || !String(e.code_postal || "").startsWith(dep) || e.activite_principale !== code) continue;
         const pos = { lat: +e.latitude, lng: +e.longitude }; const dist = km(SCHOOL, pos);
-        if (dep !== "85" && dist > 65) continue;
+        if (dep !== "85" && dist > 55) continue;
         const raw = (e.liste_enseignes && e.liste_enseignes[0]) || e.nom_commercial || r.nom_raison_sociale || r.nom_complet || "";
         const name = title(raw.replace(/\s*\(.*\)\s*$/, "").trim()); if (!name) continue;
-        out.set(e.siret, { name, siret: e.siret, address: String(e.adresse || "").replace(/\s\d{5}\s.*$/, ""), cp: e.code_postal, city: title(e.libelle_commune || ""), lat: pos.lat, lng: pos.lng, naf: code, nafLabel: SIRENE_NAF[code], sector: SIRENE_NAF[code], domains: domainsFromNaf(code), source: "sirene", tutors: [], history: [] });
+        out.set(e.siret, { name, siret: e.siret, address: String(e.adresse || "").replace(/\s\d{5}\s.*$/, ""), cp: e.code_postal, city: title(e.libelle_commune || ""), lat: pos.lat, lng: pos.lng, naf: code, nafLabel: SIRENE_NAF[code], sector: SIRENE_NAF[code], domains: domainsFromNaf(code), source: "sirene", staff: STAFF[r.tranche_effectif_salarie] || "", tutors: [], history: [] });
       }
       if (page >= (j.total_pages || 1)) break;
     }
@@ -869,7 +870,7 @@ function parseExcel(text) {
 window.__sfParse = { parseExcel, parseEcoleDirecte, parseSkills, scanSirene: (...a) => scanSirene(...a), importDirectory: (x) => importDirectory(x) };
 function mergeInto(base, x) {
   const m = { ...base };
-  ["name", "siret", "address", "cp", "city", "phone", "email", "website", "naf", "nafLabel", "sector"].forEach((k) => { if (!m[k] && x[k]) m[k] = x[k]; });
+  ["name", "siret", "address", "cp", "city", "phone", "email", "website", "naf", "nafLabel", "sector", "staff"].forEach((k) => { if (!m[k] && x[k]) m[k] = x[k]; });
   if ((m.lat == null || m.lat === "") && x.lat != null) { m.lat = x.lat; m.lng = x.lng; }
   m.domains = [...new Set([...(m.domains || []).filter((d) => d !== "Autre"), ...(x.domains || []).filter((d) => d !== "Autre")])]; if (!m.domains.length) m.domains = ["Autre"];
   const tk = (t) => mailOf(t.email) || norm(t.name);
@@ -952,7 +953,7 @@ function drawDir() {
   box.innerHTML = `<div class="list-h" style="padding:16px 4px 8px"><span><b>${list.length}</b> entreprises</span><span>${S.dir.length} dans le répertoire</span></div>
     <div class="results">${shown.map(({ d, dist }) => { const h = cielHist(d); const t = (d.tutors || [])[0]; return `<div class="card result dir-card" data-dir="${d.id}">
       <div class="row-main"><h4>${esc(d.name)}${h.length ? ` <span class="chip accent">${ic("users")} ${h.length} stage${h.length > 1 ? "s" : ""} CIEL</span>` : dirKind(d) === "potential" ? ` <span class="chip pot">Aucun stagiaire connu</span>` : ""}</h4>
-        <div class="small soft">${esc(d.nafLabel || d.sector || "")}</div>
+        <div class="small soft">${esc([d.nafLabel || d.sector, d.staff].filter(Boolean).join(" · "))}</div>
         <div class="small">${ic("pin")} ${esc([d.address, d.cp, d.city].filter(Boolean).join(" ") || "Adresse à compléter")}${dist != null ? ` · <b>${dist.toFixed(1)} km</b>` : ""}</div>
         <div class="small contacts">${d.website ? `<a href="${esc(d.website)}" target="_blank" rel="noopener" class="weblink">${ic("globe")} ${esc(d.website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))}</a> ` : ""}${d.phone ? `${ic("phone")} ${esc(d.phone)} ` : ""}${d.email ? `${ic("mail")} ${esc(d.email)} ` : ""}${t ? `${ic("user")} ${esc(t.name)}${(d.tutors || []).length > 1 ? " +" + ((d.tutors || []).length - 1) : ""}` : ""}</div>
         <div class="chips">${(d.domains || []).map((x) => `<span class="chip">${esc(x)}</span>`).join("")}${(d.sources || []).map((s) => `<span class="chip src">${SRC_LABEL[s] || s}</span>`).join("")}</div></div>
