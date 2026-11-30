@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=21";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=22";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -866,7 +866,7 @@ function rSearch() {
   const el = $("#view"); const f = S.df;
   el.innerHTML = `<div class="page">
     <div class="hero"><div><p class="kicker">Entreprises sûres</p><h1 class="title">Répertoire</h1><p class="soft">Les entreprises qui ont déjà accueilli des élèves ou qui prennent des stagiaires en CIEL, avec leurs contacts. Sources : École Directe, SkillsCIEL et l'Excel de la classe.</p></div>
-      ${isAdmin() ? `<button class="btn" id="d-import">${ic("upload")}Importer des données</button>` : ""}</div>
+      ${isAdmin() ? `<div class="row-btns"><button class="btn" id="d-web">${ic("globe")}Compléter les sites web</button><button class="btn" id="d-import">${ic("upload")}Importer des données</button></div>` : ""}</div>
     <div class="card search-form dir-form">
       <label>Rechercher<input id="d-q" placeholder="Nom, ville, activité, tuteur…" value="${esc(f.q)}"></label>
       <label>Domaine<select id="d-dom"><option value="all">Tous les domaines</option>${DIR_DOMAINS.map((d) => `<option ${f.dom === d ? "selected" : ""}>${d}</option>`).join("")}</select></label>
@@ -881,6 +881,7 @@ function rSearch() {
   const near = async () => { const t = $("#d-place").value.trim(); f.place = t; if (!t) { f.center = null; return drawDir(); } const g = await geocode(t).catch(() => null); if (!g) return toast("Lieu introuvable."); f.center = g; drawDir(); };
   $("#d-go").onclick = near; $("#d-place").onkeydown = (e) => { if (e.key === "Enter") near(); };
   $("#d-import") && ($("#d-import").onclick = importModal);
+  $("#d-web") && ($("#d-web").onclick = (e) => { e.currentTarget.disabled = true; enrichWebsites(e.currentTarget).finally(() => { const b = $("#d-web"); if (b) b.disabled = false; }); });
   drawDir();
 }
 function cielHist(d) { return (d.history || []).filter((h) => h.source === "excel" || h.source === "skills" || /ciel|sn/i.test(h.classe || "")); }
@@ -899,7 +900,7 @@ function drawDir() {
       <div class="row-main"><h4>${esc(d.name)}${h.length ? ` <span class="chip accent">${ic("users")} ${h.length} stage${h.length > 1 ? "s" : ""} CIEL</span>` : ""}</h4>
         <div class="small soft">${esc(d.nafLabel || d.sector || "")}</div>
         <div class="small">${ic("pin")} ${esc([d.address, d.cp, d.city].filter(Boolean).join(" ") || "Adresse à compléter")}${dist != null ? ` · <b>${dist.toFixed(1)} km</b>` : ""}</div>
-        <div class="small contacts">${d.phone ? `${ic("phone")} ${esc(d.phone)} ` : ""}${d.email ? `${ic("mail")} ${esc(d.email)} ` : ""}${t ? `${ic("user")} ${esc(t.name)}${(d.tutors || []).length > 1 ? " +" + ((d.tutors || []).length - 1) : ""}` : ""}</div>
+        <div class="small contacts">${d.website ? `<a href="${esc(d.website)}" target="_blank" rel="noopener" class="weblink">${ic("globe")} ${esc(d.website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))}</a> ` : ""}${d.phone ? `${ic("phone")} ${esc(d.phone)} ` : ""}${d.email ? `${ic("mail")} ${esc(d.email)} ` : ""}${t ? `${ic("user")} ${esc(t.name)}${(d.tutors || []).length > 1 ? " +" + ((d.tutors || []).length - 1) : ""}` : ""}</div>
         <div class="chips">${(d.domains || []).map((x) => `<span class="chip">${esc(x)}</span>`).join("")}${(d.sources || []).map((s) => `<span class="chip src">${SRC_LABEL[s] || s}</span>`).join("")}</div></div>
       <div class="row-btns">${have.has(d.id) ? `<span class="chip accent">${ic("check")} Dans ton tableau</span>` : canEdit() && board() ? `<button class="btn small primary" data-dadd="${d.id}">${ic("plus")}Ajouter</button>` : ""}</div></div>`; }).join("")}</div>
     ${list.length > f.limit ? `<div class="row-btns center" style="margin:16px 0"><button class="btn small" id="d-more">Voir plus (${list.length - f.limit} restantes)</button></div>` : ""}`;
@@ -908,34 +909,94 @@ function drawDir() {
   $("#d-more") && ($("#d-more").onclick = () => { f.limit += 60; drawDir(); });
   paintIcons(box);
 }
+const WEBMAIL = /^(gmail|googlemail|hotmail|outlook|live|yahoo|orange|wanadoo|free|sfr|laposte|icloud|me|aol|neuf|bbox|msn|gmx|protonmail|proton|club-internet|numericable|cegetel|ac-[a-z]+|education|lilo|tutanota|yopmail)\./i;
+const POLES = [
+  ["Audiovisuel", /audio|vid[eé]o|son\b|sonor|lumi[eè]re|[eé]clairag|r[eé]gi(e|sseur)|spectacle|sc[eè]ne|plateau|image|cam[eé]ra|montage|broadcast|multim[eé]dia|stream/i],
+  ["Informatique", /informati|\bit\b|\bdsi\b|syst[eè]me|d[eé]velopp|logiciel|support|helpdesk|hotline|digital|num[eé]rique|data|web/i],
+  ["Réseaux", /r[eé]seau|t[eé]l[eé]com|infra|fibre|c[aâ]blage|s[eé]curit[eé]|cyber|vid[eé]osurveil|wifi/i],
+  ["Électronique", /[eé]lectroni|[eé]lectri|automat|maintenance|bureau d.?[eé]tude|test|essai|production|m[eé]thode|industriali/i],
+  ["RH / stages", /\brh\b|ressources humaines|recrut|stage|alternan|formation|carri[eè]re|emploi|personnel/i],
+  ["Direction", /direct|g[eé]rant|pdg|\bceo\b|pr[eé]sident|fondat|associ[eé]|chef d.?entreprise|patron/i],
+];
+function poleOf(t) {
+  const txt = [t.role, t.pole, (t.email || "").split("@")[0].replace(/[._-]/g, " ")].join(" ");
+  if (t.pole) return t.pole;
+  for (const [p, re] of POLES) if (re.test(txt)) return p;
+  return "Autre";
+}
 function dirModal(d) {
-  const h = d.history || [];
+  const h = d.history || []; const tutors = d.tutors || [];
+  const groups = {}; tutors.forEach((t, i) => { const p = poleOf(t); (groups[p] = groups[p] || []).push({ t, i }); });
+  const poleNames = [...POLES.map((x) => x[0]), "Autre"].filter((p) => groups[p]);
+  const tutorHtml = (t) => `<div class="tutor"><div><b>${esc(t.name || "Contact")}</b>${t.role && t.role !== "Tuteur" ? ` <span class="role">${esc(t.role)}</span>` : ""}${t.roleSource ? ` <span class="faint small">· ${esc(t.roleSource)}</span>` : ""}</div><div class="small">${t.phone ? `<a href="tel:${esc(t.phone.replace(/\s/g, ""))}">${ic("phone")} ${esc(t.phone)}</a>` : ""}${t.phone && t.email ? " · " : ""}${t.email ? `<a href="mailto:${esc(t.email)}">${ic("mail")} ${esc(t.email)}</a>` : ""}</div></div>`;
+  const web = d.website ? `<a class="btn small primary" href="${esc(d.website)}" target="_blank" rel="noopener">${ic("globe")}Site web</a>` : "";
+  const off = d.siret ? `<a class="btn small" href="https://annuaire-entreprises.data.gouv.fr/etablissement/${esc(d.siret)}" target="_blank" rel="noopener">${ic("building")}Fiche officielle</a>` : `<a class="btn small" href="https://annuaire-entreprises.data.gouv.fr/rechercher?terme=${encodeURIComponent(d.name + " " + (d.cp || d.city || ""))}" target="_blank" rel="noopener">${ic("building")}Fiche officielle</a>`;
   openModal(d.name, null, `
     <div class="full">${(d.domains || []).map((x) => `<span class="chip accent">${esc(x)}</span> `).join("")}${(d.sources || []).map((s) => `<span class="chip src">${SRC_LABEL[s] || s}</span> `).join("")}</div>
-    <div class="full info">${ic("pin")}<div><div class="k">Adresse</div><div class="v">${esc([d.address, d.cp, d.city].filter(Boolean).join(" ") || "À compléter")}</div></div></div>
-    <div class="full info">${ic("building")}<div><div class="k">Entreprise</div><div class="v">${d.phone ? `<a href="tel:${esc(d.phone.replace(/\s/g, ""))}">${esc(d.phone)}</a>` : "Téléphone inconnu"} · ${d.email ? `<a href="mailto:${esc(d.email)}">${esc(d.email)}</a>` : "E-mail inconnu"}${d.website ? ` · <a href="${esc(d.website)}" target="_blank" rel="noopener">Site web</a>` : ""}</div>
-      <div class="small faint">${esc([d.nafLabel, d.sector].filter(Boolean).join(" · "))}${d.siret ? ` · SIRET ${esc(d.siret)} · <a href="https://annuaire-entreprises.data.gouv.fr/etablissement/${esc(d.siret)}" target="_blank" rel="noopener">fiche officielle</a>` : ""}</div></div></div>
-    <div class="full"><p class="section-t">Tuteurs et contacts (${(d.tutors || []).length})</p>${(d.tutors || []).map((t) => `<div class="tutor"><b>${esc(t.name || "Contact")}</b>${t.role ? ` <span class="soft small">· ${esc(t.role)}</span>` : ""}<div class="small">${t.phone ? `<a href="tel:${esc(t.phone.replace(/\s/g, ""))}">${esc(t.phone)}</a>` : ""}${t.phone && t.email ? " · " : ""}${t.email ? `<a href="mailto:${esc(t.email)}">${esc(t.email)}</a>` : ""}</div></div>`).join("") || `<p class="soft small">Aucun contact connu.</p>`}</div>
+    <div class="full row-btns">${web}${off}${d.phone ? `<a class="btn small" href="tel:${esc(d.phone.replace(/\s/g, ""))}">${ic("phone")}${esc(d.phone)}</a>` : ""}${d.email ? `<a class="btn small" href="mailto:${esc(d.email)}">${ic("mail")}${esc(d.email)}</a>` : ""}</div>
+    ${d.website ? `<p class="full small faint" style="margin-top:-6px">${d.websiteSure ? ic("check") + " Site vérifié" : "Site trouvé"} ${d.websiteSource === "email" ? "à partir de l'adresse e-mail de l'entreprise" : d.websiteSource === "web" ? "par recherche sur Internet" : ""}${d.websiteSure ? "" : " · à confirmer"}</p>` : `<p class="full small faint" style="margin-top:-6px">Site web pas encore trouvé.</p>`}
+    <div class="full info">${ic("pin")}<div><div class="k">Adresse</div><div class="v">${esc([d.address, d.cp, d.city].filter(Boolean).join(" ") || "À compléter")}</div><div class="small faint">${esc([d.nafLabel, d.sector].filter(Boolean).join(" · "))}${d.siret ? " · SIRET " + esc(d.siret) : ""}</div></div></div>
+    ${d.about ? `<div class="full info">${ic("brief")}<div><div class="k">Ce qu'elle fait</div><div class="v">${esc(d.about)}</div></div></div>` : ""}
+    <div class="full"><p class="section-t">Qui contacter ? (${tutors.length} contact${tutors.length > 1 ? "s" : ""})</p>
+      ${poleNames.length > 1 ? `<div class="pole-tabs">${poleNames.map((p, k) => `<button type="button" data-pole="${esc(p)}" class="${k === 0 ? "on" : ""}">${esc(p)} <em>${groups[p].length}</em></button>`).join("")}<button type="button" data-pole="*">Tous</button></div>` : ""}
+      <div id="dm-tutors">${tutors.length ? "" : `<p class="soft small">Aucun contact connu.</p>`}</div>
+      <p class="small faint">Le pôle (audiovisuel, informatique…) est déduit de la fonction ou de l'adresse e-mail quand elle l'indique. « Autre » = fonction inconnue : demande à l'accueil de l'entreprise.</p></div>
     <div class="full"><p class="section-t">Élèves déjà passés (${h.length})</p>${h.map((x) => `<div class="small hist">${ic("users")} ${x.who ? `<b>${esc(x.who)}</b> · ` : ""}${esc(x.classe ? x.classe + " · " : "")}${esc(x.label || "")}${x.from ? ` (${fmtDate(x.from)} → ${fmtDate(x.to)})` : ""} <span class="faint">· ${SRC_LABEL[x.source] || ""}</span></div>`).join("") || `<p class="soft small">Pas d'historique connu.</p>`}</div>
     ${canEdit() && board() ? `<div class="full row-btns"><button type="button" class="btn primary" id="dm-add">${ic("plus")}Ajouter à mon tableau</button>${isAdmin() ? `<button type="button" class="btn" id="dm-edit">${ic("edit")}Modifier</button>` : ""}</div>` : ""}`, null, (close) => {
+    const show = (p) => { $("#dm-tutors").innerHTML = (p === "*" ? tutors : (groups[p] || []).map((x) => x.t)).map(tutorHtml).join(""); paintIcons($("#dm-tutors")); $$("[data-pole]").forEach((b) => b.classList.toggle("on", b.dataset.pole === p)); };
+    if (tutors.length) show(poleNames[0] || "*");
+    $$("[data-pole]").forEach((b) => (b.onclick = () => show(b.dataset.pole)));
     $("#dm-add") && ($("#dm-add").onclick = async () => { await addFromDir(d); close(); });
     $("#dm-edit") && ($("#dm-edit").onclick = () => { close(); dirEdit(d); });
   });
 }
 function dirEdit(d) {
+  const tutors = (d.tutors || []).map((t) => ({ ...t }));
   openModal("Modifier la fiche du répertoire", "Enregistrer", `
     <label class="full">Nom<input id="de-name" value="${esc(d.name)}"></label>
     <label>Téléphone<input id="de-phone" value="${esc(d.phone || "")}"></label><label>E-mail<input id="de-email" value="${esc(d.email || "")}"></label>
     <label class="full">Site web<input id="de-web" value="${esc(d.website || "")}" placeholder="https://"></label>
+    <label class="full">Ce qu'elle fait<textarea id="de-about">${esc(d.about || "")}</textarea></label>
     <label class="full">Adresse<input id="de-addr" value="${esc(d.address || "")}"></label>
     <label>Code postal<input id="de-cp" value="${esc(d.cp || "")}"></label><label>Ville<input id="de-city" value="${esc(d.city || "")}"></label>
     <div class="full"><span class="lbl">Domaines</span><div class="checks">${DIR_DOMAINS.map((x) => `<label><input type="checkbox" class="de-dom" value="${x}" ${(d.domains || []).includes(x) ? "checked" : ""}>${x}</label>`).join("")}</div></div>
+    <div class="full"><span class="lbl">Contacts : fonction et pôle</span>${tutors.map((t, i) => `<div class="de-tut"><b>${esc(t.name || t.email || "Contact")}</b><input data-trole="${i}" value="${esc(t.role && t.role !== "Tuteur" ? t.role : "")}" placeholder="Fonction (ex. régisseur son)"><select data-tpole="${i}"><option value="">Pôle auto (${esc(poleOf({ ...t, pole: "" }))})</option>${[...POLES.map((x) => x[0]), "Autre"].map((p) => `<option ${t.pole === p ? "selected" : ""}>${p}</option>`).join("")}</select></div>`).join("") || `<p class="soft small">Aucun contact.</p>`}</div>
     <div class="full"><button type="button" class="btn small danger" id="de-del">${ic("trash")}Retirer du répertoire</button></div>`, async () => {
     let web = $("#de-web").value.trim(); if (web && !/^https?:\/\//i.test(web)) web = "https://" + web;
-    await FB.updateDoc(FB.doc(FB.db, "directory", d.id), { name: $("#de-name").value.trim(), phone: $("#de-phone").value.trim(), email: $("#de-email").value.trim(), website: web, address: $("#de-addr").value.trim(), cp: $("#de-cp").value.trim(), city: $("#de-city").value.trim(), domains: $$(".de-dom:checked").map((i) => i.value), updatedAt: nowISO() });
+    $$("[data-trole]").forEach((i) => { const t = tutors[+i.dataset.trole]; const v = i.value.trim(); if (v !== (t.role && t.role !== "Tuteur" ? t.role : "")) { t.role = v; t.roleSource = v ? "ajouté par l'admin" : ""; } });
+    $$("[data-tpole]").forEach((s) => { tutors[+s.dataset.tpole].pole = s.value; });
+    await FB.updateDoc(FB.doc(FB.db, "directory", d.id), { name: $("#de-name").value.trim(), phone: $("#de-phone").value.trim(), email: $("#de-email").value.trim(), website: web, websiteSource: web !== (d.website || "") ? "manuel" : d.websiteSource || "", websiteSure: web ? (web === d.website ? !!d.websiteSure : true) : false, about: $("#de-about").value.trim(), address: $("#de-addr").value.trim(), cp: $("#de-cp").value.trim(), city: $("#de-city").value.trim(), domains: $$(".de-dom:checked").map((i) => i.value), tutors, updatedAt: nowISO() });
     toast("Fiche du répertoire modifiée.");
   }, () => { $("#de-del").onclick = async () => { if (!confirm(`Retirer « ${d.name} » du répertoire ?`)) return; await FB.deleteDoc(FB.doc(FB.db, "directory", d.id)); $("#modal").classList.add("hidden"); toast("Fiche retirée."); }; });
 }
+// Recherche automatique des sites web à partir des adresses e-mail des entreprises (admin).
+function webDomains(d) {
+  const toks = norm(d.name).split(/[^a-z0-9]+/).filter((x) => x.length >= 4 && !["societe", "groupe", "france", "ouest", "entreprise", "services"].includes(x));
+  const doms = [...new Set([d.email, ...(d.tutors || []).map((t) => t.email)].filter(Boolean).map((e) => e.split("@")[1]).filter((x) => x && !WEBMAIL.test(x)))];
+  return doms.map((dom) => ({ dom, match: toks.some((t) => dom.replace(/[^a-z0-9]/g, "").includes(t)) })).sort((a, b) => b.match - a.match);
+}
+function probe(url) {
+  return Promise.race([fetch(url, { mode: "no-cors", cache: "no-store", redirect: "follow" }).then(() => true).catch(() => false), new Promise((r) => setTimeout(() => r(false), 8000))]);
+}
+async function enrichWebsites(btn) {
+  const todo = S.dir.filter((d) => !d.website && webDomains(d).length);
+  let done = 0, found = 0;
+  const work = async (d) => {
+    for (const { dom, match } of webDomains(d)) {
+      let url = null;
+      for (const u of [`https://www.${dom}`, `https://${dom}`]) if (await probe(u)) { url = u; break; }
+      if (url) { found++; await FB.updateDoc(FB.doc(FB.db, "directory", d.id), { website: url, websiteSource: "email", websiteSure: match, websiteCheckedAt: nowISO() }).catch(() => {}); break; }
+    }
+    done++; if (btn) btn.textContent = `Sites web : ${done}/${todo.length} (${found} trouvés)`;
+  };
+  const queue = [...todo];
+  await Promise.all(Array.from({ length: 6 }, async () => { while (queue.length) await work(queue.shift()); }));
+  logAdmin("Répertoire", `${found} sites web trouvés à partir des e-mails`);
+  toast(`${found} sites web ajoutés sur ${todo.length} entreprises testées.`, 5000);
+  if (btn) btn.textContent = "Compléter les sites web";
+  return { tested: todo.length, found };
+}
+window.__sfEnrich = enrichWebsites;
 async function addFromDir(d, btn) {
   if (!board()) return toast("Crée d'abord un tableau.");
   if (btn) btn.disabled = true;

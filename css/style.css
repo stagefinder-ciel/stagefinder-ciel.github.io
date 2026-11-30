@@ -186,6 +186,16 @@ h1.title{font-size:32px;font-weight:900;margin:0 0 6px;letter-spacing:-.02em;lin
 .tutor{padding:10px 12px;border:1px solid var(--line);border-radius:12px;margin-top:8px;background:var(--surface-2)}
 .tutor a,.info a{color:var(--accent-strong)}
 .hist{padding:6px 0;border-bottom:1px solid var(--line)}
+.pole-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.pole-tabs button{border:1px solid var(--line);background:var(--surface-2);color:var(--text-soft);border-radius:20px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer}
+.pole-tabs button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
+.pole-tabs em{font-style:normal;opacity:.7;margin-left:4px}
+.tutor .role{font-size:12px;color:var(--accent-strong);font-weight:700}
+.tutor a{display:inline-flex;align-items:center;gap:4px}
+.weblink{color:var(--accent-strong);text-decoration:none;display:inline-flex;gap:4px;align-items:center}
+.de-tut{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.de-tut b{font-size:12px}
+@media (max-width:760px){.de-tut{grid-template-columns:1fr}}
 
 /* Carte */
 .map-page{height:100%;padding:0}
