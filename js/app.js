@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=18";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=19";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -978,8 +978,9 @@ function clusterIcon(cluster) {
   return L.divIcon({ html: `<div class="cl" style="width:${sz}px;height:${sz}px"><span>${n}</span></div>`, className: "cl-wrap", iconSize: [sz, sz] });
 }
 function tileLayer() {
-  const style = (THEMES[+(localStorage.getItem("sf-theme") || 0)] || THEMES[0]).dark ? "dark_all" : "voyager";
-  return L.tileLayer(`https://{s}.basemaps.cartocdn.com/${style}/{z}/{x}/{y}{r}.png`, { attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · © <a href="https://carto.com/attributions">CARTO</a>', subdomains: "abcd", maxZoom: 19 });
+  const dark = (THEMES[+(localStorage.getItem("sf-theme") || 0)] || THEMES[0]).dark;
+  setTimeout(() => $("#mapBox") && $("#mapBox").classList.toggle("dark-tiles", !!dark), 0);
+  return L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19 });
 }
 function rMap() {
   const el = $("#view"); const b = board(); if (!b) return noBoard(el);
