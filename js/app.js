@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=25";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=26";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -29,7 +29,7 @@ const NAF = {
   "Audiovisuel": { "59.11A": "Production de films (TV)", "59.11B": "Production de films institutionnels", "59.12Z": "Post-production", "60.20A": "Chaînes de télévision", "90.02Z": "Soutien au spectacle vivant" },
 };
 const NAF_ALL = Object.fromEntries(Object.values(NAF).flatMap((o) => Object.entries(o)));
-const NAF_EXTRA = { "47.42Z": "Boutique de télécoms", "33.12Z": "Réparation de machines", "71.12B": "Ingénierie, études techniques", "43.22B": "Installation d'équipements thermiques" };
+const NAF_EXTRA = { "47.42Z": "Boutique de télécoms", "33.12Z": "Réparation de machines", "43.22B": "Installation d'équipements thermiques" };
 const NAF_DOMAIN = Object.fromEntries(Object.entries(NAF).flatMap(([d, o]) => Object.keys(o).map((k) => [k, d])));
 const EFFECTIF = { NN: "Sans salarié", "00": "0 salarié", "01": "1 à 2 salariés", "02": "3 à 5 salariés", "03": "6 à 9 salariés", "11": "10 à 19 salariés", "12": "20 à 49 salariés", "21": "50 à 99 salariés", "22": "100 à 199 salariés", "31": "200 à 249 salariés", "32": "250 à 499 salariés", "41": "500 à 999 salariés", "42": "1 000 à 1 999 salariés", "51": "2 000 à 4 999 salariés", "52": "5 000 à 9 999 salariés", "53": "10 000 salariés et plus" };
 
@@ -759,9 +759,9 @@ const SIRENE_NAF = {
   "26.11Z": "Fabrication de composants électroniques", "26.12Z": "Fabrication de cartes électroniques", "26.20Z": "Fabrication d'ordinateurs", "26.30Z": "Fabrication d'équipements de communication", "26.40Z": "Électronique grand public", "26.51A": "Instruments de navigation", "26.51B": "Instruments de mesure et de contrôle",
   "27.11Z": "Moteurs et transformateurs électriques", "27.12Z": "Matériel de distribution électrique", "27.90Z": "Autres matériels électriques", "33.13Z": "Réparation de matériels électroniques", "33.14Z": "Réparation d'équipements électriques", "95.21Z": "Réparation d'électronique grand public",
   "59.11A": "Production de films pour la télévision", "59.11B": "Production de films institutionnels", "59.11C": "Production de films pour le cinéma", "59.12Z": "Post-production vidéo", "60.10Z": "Radio", "60.20A": "Télévision", "90.02Z": "Soutien au spectacle (son, lumière)",
-  "43.21A": "Installation électrique", "43.21B": "Installation électrique sur la voie publique", "71.12B": "Ingénierie, études techniques",
+  "43.21A": "Installation électrique", "43.21B": "Installation électrique sur la voie publique",
 };
-const BIG_ONLY = new Set(["43.21A", "43.21B", "71.12B", "47.41Z", "47.42Z"]); // secteurs très nombreux : seulement les entreprises de 10 salariés et plus
+const BIG_ONLY = new Set(["43.21A", "43.21B", "47.41Z", "47.42Z"]); // secteurs très nombreux : seulement les entreprises de 10 salariés et plus
 const SCHOOL = { lat: 46.958, lng: -0.893 };
 const STAFF = { "03": "6 à 9 salariés", "11": "10 à 19 salariés", "12": "20 à 49 salariés", "21": "50 à 99 salariés", "22": "100 à 199 salariés", "31": "200 à 249 salariés", "32": "250 à 499 salariés", "41": "500 à 999 salariés", "42": "1 000 à 1 999 salariés", "51": "2 000 à 4 999 salariés", "52": "5 000 à 9 999 salariés", "53": "10 000 salariés et plus" };
 async function scanSirene(btn, dry = false) {
