@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=6";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=7";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -29,6 +29,7 @@ const NAF = {
   "Audiovisuel": { "59.11A": "Production de films (TV)", "59.11B": "Production de films institutionnels", "59.12Z": "Post-production", "60.20A": "Chaînes de télévision", "90.02Z": "Soutien au spectacle vivant" },
 };
 const NAF_ALL = Object.fromEntries(Object.values(NAF).flatMap((o) => Object.entries(o)));
+const NAF_EXTRA = { "47.42Z": "Boutique de télécoms", "33.12Z": "Réparation de machines", "71.12B": "Ingénierie, études techniques", "43.22B": "Installation d'équipements thermiques" };
 const NAF_DOMAIN = Object.fromEntries(Object.entries(NAF).flatMap(([d, o]) => Object.keys(o).map((k) => [k, d])));
 const EFFECTIF = { NN: "Sans salarié", "00": "0 salarié", "01": "1 à 2 salariés", "02": "3 à 5 salariés", "03": "6 à 9 salariés", "11": "10 à 19 salariés", "12": "20 à 49 salariés", "21": "50 à 99 salariés", "22": "100 à 199 salariés", "31": "200 à 249 salariés", "32": "250 à 499 salariés", "41": "500 à 999 salariés", "42": "1 000 à 1 999 salariés", "51": "2 000 à 4 999 salariés", "52": "5 000 à 9 999 salariés", "53": "10 000 salariés et plus" };
 
@@ -594,15 +595,20 @@ async function doSearch(page) {
   if (s.q) { const dep = await deptOf(s.center); url = `${base}/search?q=${encodeURIComponent(s.q)}&etat_administratif=A&per_page=25&page=${page}${dep ? "&departement=" + dep : ""}`; }
   else url = `${base}/near_point?lat=${s.center.lat}&long=${s.center.lng}&radius=${s.radius}&activite_principale=${codes}&per_page=25&page=${page}`;
   try {
-    const j = await fetch(url).then((r) => r.json());
-    s.total = j.total_results || 0; s.pages = j.total_pages || 1;
+    const span = s.emp ? 3 : 1; const raw = [];
+    for (let p = page; p < page + span; p++) {
+      const j = await fetch(url.replace(/page=\d+/, "page=" + p)).then((r) => r.json());
+      s.total = j.total_results || 0; s.pages = j.total_pages || 1; raw.push(...(j.results || []));
+      if (p >= s.pages) break;
+    }
+    s.span = span;
     const seen = new Set();
-    s.results = (j.results || []).flatMap((e) => {
+    s.results = raw.flatMap((e) => {
       const ets = (e.matching_etablissements && e.matching_etablissements.length ? e.matching_etablissements : [e.siege]).filter((x) => x && x.etat_administratif !== "F");
       return ets.map((x) => {
         const lat = parseFloat(x.latitude), lng = parseFloat(x.longitude); const naf = x.activite_principale || e.activite_principale;
         const ens = (x.liste_enseignes && x.liste_enseignes[0]) || x.nom_commercial;
-        return { siret: x.siret, name: title(ens || e.nom_complet), legal: e.nom_complet, naf, nafLabel: NAF_ALL[naf] || "", address: title(String(x.adresse || "").replace(/\s\d{5}\s.*$/, "")), city: title(x.libelle_commune || ""), lat, lng,
+        return { siret: x.siret, name: title(ens || e.nom_complet), legal: e.nom_complet, naf, nafLabel: NAF_ALL[naf] || NAF_EXTRA[naf] || "", address: title(String(x.adresse || "").replace(/\s\d{5}\s.*$/, "")), city: title(x.libelle_commune || ""), lat, lng,
           dist: isFinite(lat) && isFinite(lng) ? km(s.center, { lat, lng }) : 999, effectif: EFFECTIF[x.tranche_effectif_salarie || e.tranche_effectif_salarie] || "" };
       });
     }).filter((r) => { if (seen.has(r.siret)) return false; seen.add(r.siret); return (!s.q || r.dist <= s.radius + 0.5) && (!s.emp || !["Sans salarié", "0 salarié", ""].includes(r.effectif)); }).sort((a, b) => a.dist - b.dist);
@@ -616,15 +622,15 @@ function drawResults() {
   const box = $("#s-res"); if (!box) return; const s = S.srch;
   if (s.loading) { box.innerHTML = `<p class="soft" style="padding:16px">Recherche dans l'annuaire…</p>`; return; }
   if (s.total === null) { box.innerHTML = ""; return; }
-  if (!s.results.length) { box.innerHTML = `<p class="empty">Aucun établissement sur cette page. ${s.page < s.pages ? `<button class="btn small" id="s-next">Page suivante</button>` : "Agrandis le rayon, change de domaine ou décoche « avec des salariés »."}</p>`; $("#s-next") && ($("#s-next").onclick = () => doSearch(s.page + 1)); return; }
+  if (!s.results.length) { box.innerHTML = `<p class="empty">Aucun établissement sur cette page. ${s.page + (s.span || 1) <= s.pages ? `<button class="btn small" id="s-next">Voir plus loin</button>` : "Agrandis le rayon, change de domaine ou décoche « avec des salariés »."}</p>`; $("#s-next") && ($("#s-next").onclick = () => doSearch(s.page + (s.span || 1))); return; }
   const have = new Set(comps(true).map((c) => c.siret).filter(Boolean));
-  box.innerHTML = `<div class="list-h" style="padding:16px 4px 8px"><span><b>${s.results.length}</b> établissements sur cette page${s.pages > 1 ? ` · page ${s.page}/${s.pages}` : ""}</span><span>Source : annuaire-entreprises.data.gouv.fr</span></div>
+  box.innerHTML = `<div class="list-h" style="padding:16px 4px 8px"><span><b>${s.results.length}</b> établissements sur cette page${s.pages > 1 ? ` · pages ${s.page} à ${Math.min(s.page + (s.span || 1) - 1, s.pages)} sur ${s.pages}` : ""}</span><span>Source : annuaire-entreprises.data.gouv.fr</span></div>
     <div class="results">${s.results.map((r, i) => `<div class="card result"><div class="row-main"><h4>${esc(r.name)}</h4>
       <div class="small soft">${esc(r.nafLabel || r.naf)}${r.effectif ? " · " + esc(r.effectif) : ""}</div>
       <div class="small">${esc(r.address)}${r.address ? ", " : ""}${esc(r.city)} · <b>${r.dist < 999 ? r.dist.toFixed(1) + " km" : "distance ?"}</b></div></div>
       <div class="row-btns"><a class="btn small ghost" href="https://annuaire-entreprises.data.gouv.fr/etablissement/${r.siret}" target="_blank" rel="noopener">Voir</a>
       ${have.has(r.siret) ? `<span class="chip accent">${ic("check")} Dans ton tableau</span>` : `<button class="btn small primary" data-add="${i}">${ic("plus")}Ajouter</button>`}</div></div>`).join("")}</div>
-    <div class="row-btns center" style="margin:16px 0">${s.page > 1 ? `<button class="btn small" id="s-prev">Page précédente</button>` : ""}${s.page < s.pages ? `<button class="btn small" id="s-next">Page suivante</button>` : ""}</div>`;
+    <div class="row-btns center" style="margin:16px 0">${s.page > 1 ? `<button class="btn small" id="s-prev">Page précédente</button>` : ""}${s.page + (s.span || 1) <= s.pages ? `<button class="btn small" id="s-next">Voir plus loin</button>` : ""}</div>`;
   $$("[data-add]", box).forEach((b) => (b.onclick = async () => {
     const r = s.results[+b.dataset.add]; b.disabled = true;
     const c = { id: uid(), ownerId: S.owner, workspaceId: S.board, name: r.name, siret: r.siret, domains: [NAF_DOMAIN[r.naf] || "Informatique"], subdomain: r.nafLabel, detailedActivity: norm(r.legal) !== norm(r.name) ? "Société : " + title(r.legal) : "", effectif: r.effectif,
@@ -632,8 +638,8 @@ function drawResults() {
       contactStatus: "not_contacted", followUpCount: 0, notes: "", sourceNote: "Annuaire des entreprises (État)", createdAt: nowISO(), deletedAt: "", deletedBy: "" };
     await saveCompany(c, "create", "Ajoutée depuis l'annuaire"); toast(`${r.name} ajoutée.`); drawResults(); paintIcons(box);
   }));
-  $("#s-prev") && ($("#s-prev").onclick = () => doSearch(s.page - 1));
-  $("#s-next") && ($("#s-next").onclick = () => doSearch(s.page + 1));
+  $("#s-prev") && ($("#s-prev").onclick = () => doSearch(Math.max(1, s.page - (s.span || 1))));
+  $("#s-next") && ($("#s-next").onclick = () => doSearch(s.page + (s.span || 1)));
   paintIcons(box);
 }
 
