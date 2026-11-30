@@ -1,5 +1,5 @@
 // StageFinder v2 — GitHub Pages + Firebase (rôles admin / prof / élève)
-import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=15";
+import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js?v=16";
 
 const V = "13.4.0";
 const $ = (s, r = document) => r.querySelector(s);
@@ -660,12 +660,12 @@ function parseExcelRows(rows, sheetName = "") {
   if (hi < 0) return [];
   const top = rows.slice(0, hi).flat().map(String).find((c) => /pfmp/i.test(c)) || sheetName;
   const pm = top.match(/PFMP\s*[A-Z0-9]+/i); const dm = top.match(/du\s+\d.*?\d{4}/i);
-  const period = [pm ? pm[0].toUpperCase().replace(/\s+/, " ") : sheetName, dm ? dm[0] : ""].filter(Boolean).join(" · ");
+  const period = [pm ? pm[0].toUpperCase().replace(/\s+/, " ") : sheetName, dm ? dm[0].replace(/\s*-\s*CIEL.*$/i, "").replace(/\s+/g, " ").trim() : ""].filter(Boolean).join(" · ");
   const H = rows[hi].map((c) => norm(c));
   const col = (re, not) => H.findIndex((h) => re.test(h) && (!not || !not.test(h)));
   const iNom = H.findIndex((h) => h === "nom"), iPre = col(/prenom/), iEnt = col(/nom de l.?entreprise/);
   const after = (re) => { const i = H.findIndex((h, k) => k > iEnt && re.test(h)); return i; };
-  const iAdr = after(/adresse|lieu|ville/), iTut = after(/tuteur|responsable|maitre|nom du contact|referent entreprise/), iCon = after(/tel|contact|mail|coordonnee/);
+  const iAdr = after(/adresse|lieu|ville/), iTut = after(/nom (du )?contact|tuteur|responsable|maitre|referent entreprise/), iCon = after(/tel|mail|coordonnee/);
   const out = [];
   rows.slice(hi + 1).forEach((r) => {
     const name = String(r[iEnt] || "").replace(/\s+/g, " ").trim(); if (!name || name.length < 2 || /^(x|-|\/|aucun|néant|neant)$/i.test(name)) return;
